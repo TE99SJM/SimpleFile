@@ -77,16 +77,11 @@ def check_rename(old_path: str, new_name: str) -> RenameCheck:
         )
     if os.path.lexists(new_path) and not _same_file(old_path, new_path):
         return RenameCheck(False, f'"{new_name}" already exists in this folder.')
-    warning = ""
     if not os.path.isdir(old_path):
-        old_ext = os.path.splitext(old_name)[1].lower()
-        new_ext = os.path.splitext(new_name)[1].lower()
-        if old_ext != new_ext:
-            warning = (
-                f"The file type changes from '{old_ext or 'none'}' to '{new_ext or 'none'}'. "
-                "The file may not open correctly."
-            )
-    return RenameCheck(True, "Ready to rename.", new_path, warning)
+        old_ext = os.path.splitext(old_name)[1]
+        if os.path.splitext(new_name)[1] != old_ext:
+            return RenameCheck(False, f"The file extension cannot be changed. The name must end in '{old_ext or 'no extension'}'.")
+    return RenameCheck(True, "Ready to rename.", new_path)
 
 
 def rename_path(old_path: str, new_name: str) -> str:

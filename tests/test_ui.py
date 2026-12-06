@@ -1,4 +1,5 @@
 """UI tests; skipped automatically when no display is available (use xvfb-run on Linux)."""
+import os
 import tkinter as tk
 
 import pytest
@@ -374,3 +375,38 @@ def test_arrow_dropdown_in_settings_updates_keys(media_app):
     app.root.update()
     assert app.keys["open"] == ""
     app._close_dialog()
+
+
+def test_rename_box_edits_only_the_name_and_keeps_the_extension(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    start = app.selected
+    ext = os.path.splitext(start)[1]
+    assert app.new_stem.get() == os.path.splitext(os.path.basename(start))[0]
+    app.new_stem.set("Sunset by the lake")
+    assert app.new_name.get() == "Sunset by the lake" + ext
+    app.new_stem.set("Sunset by the lake" + ext)  # typing the extension too does not double it
+    assert app.new_name.get() == "Sunset by the lake" + ext
+    app.new_stem.set("Sunset.txt")  # a different extension is only part of the name
+    assert app.new_name.get() == "Sunset.txt" + ext
+    app.new_stem.set("")
+    assert app.new_name.get() == ""
+    app.new_stem.set("Sunset by the lake")
+    assert app.do_rename()
+    assert (app.folder_path / ("Sunset by the lake" + ext)).exists()
+
+
+def test_rename_window_shows_the_fixed_extension(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    app.open_rename_dialog()
+    app.root.update()
+    labels = [w.cget("text") for w in _all_widgets(app._dialog) if w.winfo_class() == "Label"]
+    assert os.path.splitext(app.selected)[1] in labels
+    app._close_dialog()
+
+
+def _all_widgets(w):
+    for c in w.winfo_children():
+        yield c
+        yield from _all_widgets(c)

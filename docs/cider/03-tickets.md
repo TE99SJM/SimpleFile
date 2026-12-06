@@ -64,3 +64,10 @@
 |---|---|---|
 | T32 | Read Alt per platform so NumLock is not Alt | done |
 | T33 | Unit test (102) and self-test check B8; Windows build | done |
+
+## v0.6.2 locked extension
+| ID | Ticket | Status |
+|---|---|---|
+| T34 | core: refuse extension changes | done |
+| T35 | Rename box and window edit the name only, extension shown fixed | done |
+| T36 | Tests (105), self-test checks, Windows build | open |

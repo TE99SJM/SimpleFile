@@ -104,7 +104,9 @@ class SimpleFileApp:
         self._dialog_msg: tk.Label | None = None
         self.show_hidden = tk.BooleanVar(value=bool(self.settings.get("show_hidden", False)))
         self.next_after = tk.BooleanVar(value=bool(self.settings.get("next_after_rename", True)))
-        self.new_name = tk.StringVar()
+        self.new_name = tk.StringVar()  # the full new name (what is checked and saved)
+        self.new_stem = tk.StringVar()  # what the user types: the name without its extension
+        self.new_stem.trace_add("write", lambda *a: self._stem_changed())
         self.path_var = tk.StringVar()
 
         root.title("SimpleFile")
@@ -297,8 +299,10 @@ class SimpleFileApp:
         row = ttk.Frame(parent)
         row.pack(fill="x")
         ttk.Label(row, text="New name:").pack(side="left")
-        self.name_entry = ttk.Entry(row, textvariable=self.new_name, font=("Segoe UI", 11))
-        self.name_entry.pack(side="left", fill="x", expand=True, padx=8)
+        self.name_entry = ttk.Entry(row, textvariable=self.new_stem, font=("Segoe UI", 11))
+        self.name_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.ext_label = ttk.Label(row, text="", font=("Segoe UI", 11, "bold"))
+        self.ext_label.pack(side="left", padx=(2, 8))
         self.name_entry.bind("<Return>", lambda e: self.do_rename())
         self.new_name.trace_add("write", lambda *a: self.update_message())
         self.rename_btn = ttk.Button(row, text="Rename", command=self.do_rename, state="disabled")
@@ -410,14 +414,16 @@ class SimpleFileApp:
         self._update_nav()
         if not self.selected:
             self._clear_preview("Select a file to see a preview.")
+            self.new_stem.set("")
             self.new_name.set("")
             self._update_nav()  # a cleared preview must not hide the empty-folder message
             return
         name = os.path.basename(self.selected)
+        self.ext_label.configure(text=self._ext())
+        self.new_stem.set(self._stem_of(name))
         self.new_name.set(name)
-        stem_len = len(name) if os.path.isdir(self.selected) else len(os.path.splitext(name)[0]) or len(name)
-        self.name_entry.selection_range(0, stem_len)
-        self.name_entry.icursor(stem_len)
+        self.name_entry.selection_range(0, "end")
+        self.name_entry.icursor("end")
         self.info_label.configure(text=f"{name}\n{file_details(self.selected)}")
         if self._preview_job:
             self.root.after_cancel(self._preview_job)
@@ -1129,9 +1135,25 @@ class SimpleFileApp:
             return
         if self.selected:
             self.name_entry.focus_set()
-            name = self.new_name.get()
-            stem = len(name) if self.selected and os.path.isdir(self.selected) else len(os.path.splitext(name)[0]) or len(name)
-            self.name_entry.selection_range(0, stem)
+            self.name_entry.selection_range(0, "end")
+
+    def _ext(self) -> str:
+        """The extension of the selected file (such as '.jpg'). It is fixed and cannot be renamed. Folders have none."""
+        if not self.selected or os.path.isdir(self.selected):
+            return ""
+        return os.path.splitext(os.path.basename(self.selected))[1]
+
+    def _stem_of(self, name: str) -> str:
+        ext = self._ext()
+        return name[: -len(ext)] if ext and name.endswith(ext) else name
+
+    def _stem_changed(self) -> None:
+        """Build the full name from what was typed plus the fixed extension."""
+        ext = self._ext()
+        stem = self.new_stem.get()
+        if ext and stem.lower().endswith(ext.lower()):
+            stem = stem[: -len(ext)]  # they typed the extension too; do not double it
+        self.new_name.set(stem + ext if self.selected and stem.strip() else "")
 
     def update_message(self) -> None:
         if not self.selected:
@@ -1143,9 +1165,6 @@ class SimpleFileApp:
         if check.ok:
             text = f'{old}   ->   {new}'
             color = GOOD
-            if check.warning:
-                text += f"\nWarning: {check.warning}"
-                color = WARN
             self.rename_btn.state(["!disabled"])
         else:
             text = check.message
@@ -1283,8 +1302,14 @@ class SimpleFileApp:
             self._dialog.lift()
             return
         body = self._new_dialog("Rename file", "RENAME")
-        entry = ttk.Entry(body, textvariable=self.new_name, font=("Segoe UI", 12), width=44)
-        entry.pack(fill="x")
+        field = tk.Frame(body, background=theme.PANEL)
+        field.pack(fill="x")
+        ext = self._ext()
+        if ext:
+            tk.Label(field, text=ext, foreground=theme.SOFT, background=theme.PANEL,
+                     font=("Segoe UI", 12, "bold")).pack(side="right", padx=(4, 0))
+        entry = ttk.Entry(field, textvariable=self.new_stem, font=("Segoe UI", 12), width=40)
+        entry.pack(side="left", fill="x", expand=True)
         self._dialog_msg = tk.Label(body, anchor="w", justify="left", wraplength=420, foreground=MUTED,
                                     background=theme.PANEL, text="", font=("Segoe UI", 9))
         self._dialog_msg.pack(fill="x", pady=(8, 0))
@@ -1295,9 +1320,8 @@ class SimpleFileApp:
         entry.bind("<Return>", lambda e: self.submit_rename_dialog())
         self.update_message()
         entry.focus_set()
-        stem = len(os.path.splitext(self.new_name.get())[0]) or len(self.new_name.get())
-        entry.selection_range(0, stem)
-        entry.icursor(stem)
+        entry.selection_range(0, "end")
+        entry.icursor("end")
         try:
             self._dialog.grab_set()
         except tk.TclError:

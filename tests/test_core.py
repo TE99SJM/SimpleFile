@@ -61,15 +61,31 @@ def test_unchanged_and_missing(tmp_path):
 def test_case_only_rename(tmp_path):
     f = tmp_path / "photo.jpg"
     f.write_text("x")
-    rename_path(str(f), "Photo.JPG")
-    assert "Photo.JPG" in os.listdir(tmp_path)
+    rename_path(str(f), "Photo.jpg")
+    assert "Photo.jpg" in os.listdir(tmp_path)
 
 
-def test_extension_change_warns(tmp_path):
+def test_extension_cannot_be_changed(tmp_path):
     f = tmp_path / "a.txt"
     f.write_text("x")
-    assert check_rename(str(f), "a.md").warning
-    assert not check_rename(str(f), "b.txt").warning
+    for bad in ("a.md", "b", "b.TXT", "b.txt.md"):
+        check = check_rename(str(f), bad)
+        assert not check.ok and "extension cannot be changed" in check.message
+    with pytest.raises(RenameError, match="extension cannot be changed"):
+        rename_path(str(f), "a.md")
+    assert f.exists()
+    assert check_rename(str(f), "b.txt").ok
+    assert check_rename(str(f), "b.v2.txt").ok  # dots inside the name are fine
+
+
+def test_folders_and_extensionless_files_can_take_any_name(tmp_path):
+    folder = tmp_path / "Photos"
+    folder.mkdir()
+    assert check_rename(str(folder), "Photos 2026.final").ok
+    plain = tmp_path / "README"
+    plain.write_text("x")
+    assert check_rename(str(plain), "NOTES").ok
+    assert not check_rename(str(plain), "NOTES.txt").ok
 
 
 def test_illegal_name_rejected_without_changes(tmp_path):

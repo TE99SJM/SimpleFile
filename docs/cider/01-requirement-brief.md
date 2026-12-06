@@ -37,3 +37,6 @@ User: "I want to designate what the arrows do, like delete, rename, and such." E
 
 ## Addendum 2026-12-06 (v0.6.1): arrow keys not connected to the buttons
 User: "now the arrow keys arent connected to the buttons." Found cause: on Windows Tk reports NumLock as modifier 0x8, which the key reader took for Alt, so every arrow press read as "Alt+Left" and matched nothing.
+
+## Addendum 2026-12-06 (v0.6.2): file extension locked
+User: "make it standard that I cannot rename the file extension."
