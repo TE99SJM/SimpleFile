@@ -40,4 +40,4 @@
 | T19 | app/keys.py: defaults, key names, conflict and reserved-key rules | done |
 | T20 | Single key dispatcher in the window; tiles show the current keys | done |
 | T21 | Settings window: click-to-record rows and Restore default keys | done |
-| T22 | Tests (89) and self-test; Windows build | open |
+| T22 | Tests (89) and self-test; Windows build | done |

@@ -51,3 +51,12 @@ Evidence actually run:
 - Screenshots on Linux of the simple view, rename window and settings window.
 
 Not verified: a real Windows click-through (dialog placement, keyboard focus, fonts and symbols on Windows). Symbols on the tiles are plain characters.
+
+## v0.5.0 review (customizable keys)
+
+Evidence actually run:
+- Local: 89 pytest passed, ruff clean, `--selftest` RESULT: OK (26 checks, including remapping Next to D and restoring defaults).
+- Windows CI run 47670736658 on desktop/v0.5.0: tests, PyInstaller build and exe `--selftest` passed.
+- Screenshot of the Settings window after remapping a key.
+
+Not verified: a real Windows click-through. The Alt-key flag differs between Windows and Linux; the code handles both and a unit test covers both values, but Alt combinations were not tried on real Windows.
