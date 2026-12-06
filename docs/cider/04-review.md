@@ -1,0 +1,24 @@
+# Review (Review)
+
+Reviewed against `02-spec.md`, 2026-12-05. Outcome: **Accepted with follow-ups**.
+
+## Evidence actually obtained
+
+| Check | Result | How it was observed |
+|-------|--------|---------------------|
+| A1 tests | Pass: 57 passed | `python -m pytest -q` on Linux (with xvfb for UI tests) and again on the Windows runner (workflow run 47606644788) |
+| Lint | Pass | `python -m ruff check .` |
+| A2 real window, real files | Pass | Window driven on a virtual display; an image, a PDF (2 pages, page 2 viewed), and a text file were previewed and renamed; files on disk showed the new names; screenshots were inspected for layout |
+| A3 Windows build | Pass | Workflow run 47606644788: tests, PyInstaller build, and `SimpleFile.exe --selftest` all succeeded (13 PASS lines, `RESULT: OK`); artifact `SimpleFile-Windows` downloaded and confirmed to be a Windows PE file (MZ/PE header, about 110 MB) |
+| A4 README steps | Partly checked | Source-run commands exercised on Linux; PowerShell commands and the SmartScreen note were not run on Windows |
+
+## Findings fixed during the work
+- **Medium, `app/ui.py` `_on_select`:** Tk queued a second selection event after a rename, which overwrote the "Renamed to ..." message and reset the PDF page. Fixed by ignoring a repeat of the already-handled selection; covered by `test_success_message_survives_queued_select_event`.
+- **Low, `tests/test_core.py`:** a test treated `con.txt.bak2` as valid; Windows reserves `CON` with any extension, so the code was right and the test was changed.
+
+## Open follow-ups
+- **Not clicked through by a person on Windows.** The Windows self-test uses the real UI code with a hidden window, so mouse behavior, DPI scaling, and fonts on a real desktop are unverified.
+- **Exe size is about 110 MB** (PyMuPDF is large). Could be trimmed later by excluding unused PyMuPDF parts.
+- **Unsigned exe:** SmartScreen warns on first run.
+- **Unverified on Windows:** `Open`, `Show in Explorer`, and the Open Folder/Open Files dialogs call Windows APIs that cannot be exercised on Linux.
+- Batch renaming and Office/video previews are non-goals for v0.1.0.
