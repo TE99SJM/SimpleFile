@@ -22,3 +22,14 @@ Reviewed against `02-spec.md`, 2026-12-05. Outcome: **Accepted with follow-ups**
 - **Unsigned exe:** SmartScreen warns on first run.
 - **Unverified on Windows:** `Open`, `Show in Explorer`, and the Open Folder/Open Files dialogs call Windows APIs that cannot be exercised on Linux.
 - Batch renaming and Office/video previews are non-goals for v0.1.0.
+
+## v0.2.0 review (slide view, video, documents)
+
+Evidence actually run:
+- Local: `xvfb-run -a python3 -m pytest -q` gave 77 passed; `ruff check .` passed; `desktop/launcher.py --selftest` gave 22 PASS, RESULT: OK.
+- Windows CI run 47607872495 on desktop/v0.2.0: tests, PyInstaller build and exe `--selftest` all passed.
+- Screenshots of photo, docx, xlsx, pptx, pdf and video (playing and scrubbed) were checked by eye on Linux.
+
+Bugs found and fixed during the build: a pending preview refresh restarted a playing video; the poll loop errored after the window closed.
+
+Not verified: a real click-through on a Windows PC; audio (video is silent in the preview); Office files are text-only; HEVC video may not decode; the exe is unsigned (SmartScreen warning).
