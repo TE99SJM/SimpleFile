@@ -42,3 +42,12 @@ Evidence actually run:
 - Screenshots on Linux compared against NeoPhoto's styles.css palette.
 
 Not verified: a real Windows click-through; symbols in the action tiles use plain characters because the Linux test font lacks several symbols, so their look on Windows is unchecked. NeoPhoto's swipe, move and delete actions were not copied.
+
+## v0.4.0 review (simplified NeoPhoto UI)
+
+Evidence actually run:
+- Local: 80 pytest passed, ruff clean, `--selftest` RESULT: OK (includes renaming through the new rename window and undoing it).
+- Windows CI run 47663932234 on desktop/v0.4.0: tests, PyInstaller build and exe `--selftest` passed.
+- Screenshots on Linux of the simple view, rename window and settings window.
+
+Not verified: a real Windows click-through (dialog placement, keyboard focus, fonts and symbols on Windows). Symbols on the tiles are plain characters.

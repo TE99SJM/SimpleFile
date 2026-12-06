@@ -32,4 +32,4 @@
 | T15 | Simple view as default: header, folder picker, helper text, hide list chrome | done |
 | T16 | Rename window and Settings window | done |
 | T17 | Thumbnail strip optional (off by default) | done |
-| T18 | Tests (80) and self-test updated; Windows build | open |
+| T18 | Tests (80) and self-test updated; Windows build | done |
