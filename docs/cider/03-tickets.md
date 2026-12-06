@@ -33,3 +33,11 @@
 | T16 | Rename window and Settings window | done |
 | T17 | Thumbnail strip optional (off by default) | done |
 | T18 | Tests (80) and self-test updated; Windows build | done |
+
+## v0.5.0 customizable keys
+| ID | Ticket | Status |
+|---|---|---|
+| T19 | app/keys.py: defaults, key names, conflict and reserved-key rules | done |
+| T20 | Single key dispatcher in the window; tiles show the current keys | done |
+| T21 | Settings window: click-to-record rows and Restore default keys | done |
+| T22 | Tests (89) and self-test; Windows build | open |

@@ -1,0 +1,42 @@
+from app import keys
+
+
+def test_event_to_spec_basic_keys():
+    assert keys.event_to_spec("Left", 0) == "Left"
+    assert keys.event_to_spec("space", 0) == "space"
+    assert keys.event_to_spec("z", 0x4) == "Ctrl+z"
+    assert keys.event_to_spec("Z", 0x5) == "Ctrl+Shift+z"  # Ctrl+Shift+Z
+    assert keys.event_to_spec("a", 0) == "a"
+    assert keys.event_to_spec("A", 0x1) == "Shift+a"
+    assert keys.event_to_spec("F3", 0x20000) == "Alt+F3"  # Windows Alt flag
+    assert keys.event_to_spec("F3", 0x8) == "Alt+F3"  # Linux Alt flag
+    assert keys.event_to_spec("Shift_L", 0x1) is None  # lone modifier
+
+
+def test_labels_are_friendly():
+    assert keys.spec_label("space") == "Space"
+    assert keys.spec_label("Ctrl+z") == "Ctrl+Z"
+    assert keys.spec_label("Left") == "Left"
+    assert keys.spec_label("") == "Not set"
+
+
+def test_assign_moves_a_key_and_reports_the_previous_owner():
+    current = dict(keys.DEFAULTS)
+    ok, message = keys.assign(current, "next", "d")
+    assert ok and current["next"] == "d" and "Next file is now D" in message
+    ok, message = keys.assign(current, "previous", "d")  # D was used by Next
+    assert ok and current["previous"] == "d" and current["next"] == "" and "Next file" in message
+    assert keys.action_for(current, "d") == "previous" and keys.action_for(current, "Right") is None
+
+
+def test_assign_rejects_reserved_keys():
+    current = dict(keys.DEFAULTS)
+    ok, message = keys.assign(current, "next", "Escape")
+    assert not ok and current == keys.DEFAULTS and "Esc" in message
+    assert not keys.assign(current, "nonsense", "x")[0]
+
+
+def test_load_keys_ignores_bad_saved_values():
+    loaded = keys.load_keys({"next": "d", "bogus": "x", "undo": 5})
+    assert loaded["next"] == "d" and "bogus" not in loaded and loaded["undo"] == keys.DEFAULTS["undo"]
+    assert keys.load_keys(None) == keys.DEFAULTS

@@ -12,6 +12,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from . import keys as keymap
 from . import theme
 from .core import (
     RenameError,
@@ -78,6 +79,9 @@ class SimpleFileApp:
 
         self.slide_mode = tk.BooleanVar(value=False)
         self.media_only = tk.BooleanVar(value=bool(self.settings.get("media_only", True)))
+        self.keys = keymap.load_keys(self.settings.get("keys"))
+        self._tile_keys: dict[str, tk.Label] = {}
+        self._recording: str | None = None
         self.show_strip = tk.BooleanVar(value=bool(self.settings.get("show_strip", False)))
         self.folder_name = tk.StringVar(value="Choose a folder")
         self._dialog: tk.Toplevel | None = None
@@ -162,10 +166,10 @@ class SimpleFileApp:
                                background=theme.BG, font=("Segoe UI", 9))
         # NeoPhoto-style action tiles (shown only in slide view)
         self.actions = tk.Frame(right, background=theme.BG)
-        self._action_tile("<", "Previous", "Left", theme.BLUE, theme.TILE_BLUE, lambda: self.step(-1))
-        self._action_tile("\u270e", "Rename", "Down", theme.ORANGE, theme.TILE_ORANGE, self.open_rename_dialog)
-        self._action_tile("[]", "Open", "Up", theme.RED, theme.TILE_RED, self.open_selected)
-        self._action_tile(">", "Next", "Right", theme.GREEN, theme.TILE_GREEN, lambda: self.step(1))
+        self._action_tile("previous", "<", "Previous", theme.BLUE, theme.TILE_BLUE, lambda: self.step(-1))
+        self._action_tile("rename", "\u270e", "Rename", theme.ORANGE, theme.TILE_ORANGE, self.open_rename_dialog)
+        self._action_tile("open", "[]", "Open", theme.RED, theme.TILE_RED, self.open_selected)
+        self._action_tile("next", ">", "Next", theme.GREEN, theme.TILE_GREEN, lambda: self.step(1))
         self.info_label = ttk.Label(right, text="Select a file to see a preview.", wraplength=520, justify="left")
         self.info_label.pack(fill="x", pady=(0, 4))
         self.pager = ttk.Frame(right)
@@ -220,15 +224,9 @@ class SimpleFileApp:
         root.bind("<Control-o>", lambda e: self.choose_folder())
         root.bind("<Alt-Up>", lambda e: self.go_up())
         self.tree.bind("<Control-z>", lambda e: self.do_undo())
-        root.bind("<Left>", lambda e: self._arrow(-1))
-        root.bind("<Right>", lambda e: self._arrow(1))
-        root.bind("<space>", lambda e: self._space())
         for seq, d in (("<Prior>", -1), ("<Next>", 1), ("<Alt-Left>", -1), ("<Alt-Right>", 1)):
             root.bind(seq, lambda e, d=d: self.step(d) if self.slide_mode.get() else None)
-        root.bind("<Up>", lambda e: self._vertical(self.open_selected))
-        root.bind("<Down>", lambda e: self._vertical(self.open_rename_dialog))
-        root.bind("<Control-z>", lambda e: self.do_undo() if self.slide_mode.get() and not self._dialog_open() else None)
-        root.bind("<Control-m>", lambda e: self.toggle_slide_mode())
+        root.bind("<Key>", self._on_key)
 
     def _brand(self, parent) -> tk.Frame:
         brand = tk.Frame(parent, background=theme.BG)
@@ -583,10 +581,6 @@ class SimpleFileApp:
             self.time_label.configure(
                 text=f"{format_duration(self.video.position_seconds)} / {format_duration(self.video.duration)}")
 
-    def _space(self) -> None:
-        if self.video and self._focus_class() not in ("TEntry", "Entry", "Text"):
-            self.toggle_play()
-
     # ----------------------------------------------------------------- slide view
     def _focus_class(self) -> str:
         try:
@@ -641,6 +635,84 @@ class SimpleFileApp:
         if self.selected:
             self._on_stage_resize()
 
+    # ------------------------------------------------------------ keyboard shortcuts
+    def _on_key(self, event) -> str | None:
+        """One place that turns key presses into actions, using the user's key map."""
+        if self._recording or self._dialog_open():
+            return None
+        spec = keymap.event_to_spec(event.keysym, event.state)
+        action = keymap.action_for(self.keys, spec)
+        if action is None:
+            return None
+        plain = "Ctrl+" not in spec and "Alt+" not in spec
+        if plain and self._focus_class() in ("TEntry", "Entry", "Text"):
+            return None  # typing in a text box
+        slide = self.slide_mode.get()
+        if action == "play":
+            if self.video:
+                self.toggle_play()
+        elif action == "list":
+            self.toggle_slide_mode()
+        elif not slide:
+            return None
+        elif action == "previous":
+            self.step(-1)
+        elif action == "next":
+            self.step(1)
+        elif action == "rename":
+            self.open_rename_dialog()
+        elif action == "open":
+            if self.selected:
+                self.open_selected()
+        elif action == "undo":
+            self.do_undo()
+        return "break"
+
+    def set_key(self, action: str, spec: str) -> tuple[bool, str]:
+        ok, message = keymap.assign(self.keys, action, spec)
+        if ok:
+            self._keys_changed()
+        return ok, message
+
+    def reset_keys(self) -> None:
+        self.keys = dict(keymap.DEFAULTS)
+        self._keys_changed()
+
+    def _keys_changed(self) -> None:
+        self.settings.set("keys", dict(self.keys))
+        for action, label in self._tile_keys.items():
+            label.configure(text=keymap.spec_label(self.keys.get(action, "")))
+        for action, button in getattr(self, "_key_buttons", {}).items():
+            try:
+                button.configure(text=keymap.spec_label(self.keys.get(action, "")))
+            except tk.TclError:
+                pass
+
+    def _start_recording(self, action: str) -> None:
+        self._recording = action
+        button = self._key_buttons[action]
+        button.configure(text="Press a key...")
+        self._key_note.configure(text="Press the new key. Esc cancels.", foreground=theme.BLUE)
+        self._dialog.focus_force()
+
+    def _record_key(self, event) -> str | None:
+        action = self._recording
+        if not action:
+            return None
+        if event.keysym == "Escape":
+            self._recording = None
+            self._keys_changed()
+            self._key_note.configure(text="Cancelled.", foreground=theme.MUTED)
+            return "break"
+        spec = keymap.event_to_spec(event.keysym, event.state)
+        if spec is None:
+            return "break"  # a lone Shift/Ctrl/Alt press; wait for the real key
+        self._recording = None
+        ok, message = self.set_key(action, spec)
+        self._keys_changed()
+        self._key_note.configure(text=message, foreground=GOOD if ok else BAD)
+        return "break"
+
     def _main_anchor(self):
         """Widget that the header/info rows are packed in front of (the pager when it is showing)."""
         return self.pager if self.pager.winfo_manager() else self.stage
@@ -684,7 +756,7 @@ class SimpleFileApp:
         if items[j] != self.selected:
             self.select_path(items[j])
 
-    def _action_tile(self, symbol: str, label: str, key: str, fg: str, tile: str, command) -> None:
+    def _action_tile(self, action: str, symbol: str, label: str, fg: str, tile: str, command) -> None:
         box = tk.Frame(self.actions, background=theme.BUTTON, highlightthickness=1,
                        highlightbackground=theme.BUTTON_BORDER, cursor="hand2")
         box.pack(side="left", expand=True, fill="x", padx=5)
@@ -694,8 +766,10 @@ class SimpleFileApp:
         text.pack(side="left", pady=7, padx=(0, 10))
         tk.Label(text, text=label, foreground=theme.TEXT, background=theme.BUTTON,
                  font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(text, text=key, foreground=theme.MUTED, background=theme.BUTTON,
-                 font=("Segoe UI", 9), anchor="w").pack(anchor="w")
+        hint = tk.Label(text, text=keymap.spec_label(self.keys.get(action, "")), foreground=theme.MUTED,
+                        background=theme.BUTTON, font=("Segoe UI", 9), anchor="w")
+        hint.pack(anchor="w")
+        self._tile_keys[action] = hint
         widgets = [box, sym, text, *text.winfo_children()]
 
         def enter(_e, w=widgets):
@@ -712,14 +786,6 @@ class SimpleFileApp:
             w.bind("<Button-1>", lambda e, c=command: c())
             w.bind("<Enter>", enter)
             w.bind("<Leave>", leave)
-
-    def _vertical(self, command) -> None:
-        if self.slide_mode.get() and self.selected and self._focus_class() not in ("TEntry", "Entry", "Text"):
-            command()
-
-    def _arrow(self, delta: int) -> None:
-        if self.slide_mode.get() and self._focus_class() not in ("TEntry", "Entry", "Text"):
-            self.step(delta)
 
     def _update_nav(self) -> None:
         if not self.slide_mode.get():
@@ -928,6 +994,7 @@ class SimpleFileApp:
         self.settings.set("media_only", bool(self.media_only.get()))
         self.settings.set("view", "slide" if self.slide_mode.get() else "list")
         self.settings.set("show_strip", bool(self.show_strip.get()))
+        self.settings.set("keys", dict(self.keys))
 
     # ------------------------------------------------------------------ dialogs
     def _dialog_open(self) -> bool:
@@ -937,6 +1004,7 @@ class SimpleFileApp:
             return False
 
     def _close_dialog(self) -> None:
+        self._recording = None
         if self._dialog_open():
             try:
                 self._dialog.grab_release()
@@ -946,7 +1014,7 @@ class SimpleFileApp:
         self._dialog = None
         self._dialog_msg = None
 
-    def _new_dialog(self, title: str, eyebrow: str, width: int = 460) -> tk.Frame:
+    def _new_dialog(self, title: str, eyebrow: str, width: int = 460, top: int = 120) -> tk.Frame:
         self._close_dialog()
         dlg = tk.Toplevel(self.root)
         dlg.title(title)
@@ -962,7 +1030,7 @@ class SimpleFileApp:
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(2, 12))
         self.root.update_idletasks()
         x = self.root.winfo_rootx() + max((self.root.winfo_width() - width) // 2, 0)
-        y = self.root.winfo_rooty() + 120
+        y = self.root.winfo_rooty() + top
         dlg.geometry(f"+{x}+{y}")
         dlg.bind("<Escape>", lambda e: self._close_dialog())
         return body
@@ -1007,7 +1075,7 @@ class SimpleFileApp:
         if self._dialog_open():
             self._dialog.lift()
             return
-        body = self._new_dialog("Settings", "PREFERENCES", width=460)
+        body = self._new_dialog("Settings", "PREFERENCES", width=460, top=20)
         ttk.Button(body, text="Choose working folder...", command=lambda: (self._close_dialog(),
                                                                          self.choose_folder())).pack(anchor="w")
         for text, var, cmd in (
@@ -1016,11 +1084,27 @@ class SimpleFileApp:
             ("Go to the next file after renaming", self.next_after, self._save_prefs),
             ("Show hidden files", self.show_hidden, self.refresh),
         ):
-            ttk.Checkbutton(body, text=text, variable=var, command=cmd).pack(anchor="w", pady=(10, 0))
-        tk.Label(body, text="Keys:  Left / Right = previous / next    Down = rename    Up = open\n"
-                            "Space = play / pause a video    Ctrl+Z = undo a rename    Ctrl+M = list view",
-                 justify="left", foreground=theme.MUTED, background=theme.PANEL,
-                 font=("Segoe UI", 9)).pack(anchor="w", pady=(16, 0))
+            ttk.Checkbutton(body, text=text, variable=var, command=cmd, style="Dialog.TCheckbutton").pack(anchor="w", pady=(10, 0))
+        tk.Label(body, text="Keyboard shortcuts", foreground=theme.TEXT, background=theme.PANEL,
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(18, 2))
+        tk.Label(body, text="Click a key, then press the one you want.", foreground=theme.MUTED,
+                 background=theme.PANEL, font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 6))
+        self._key_buttons = {}
+        for action, (label, _default) in keymap.ACTIONS.items():
+            line = tk.Frame(body, background=theme.PANEL)
+            line.pack(fill="x", pady=2)
+            tk.Label(line, text=label, foreground=theme.SOFT, background=theme.PANEL,
+                     font=("Segoe UI", 10)).pack(side="left")
+            button = ttk.Button(line, text=keymap.spec_label(self.keys.get(action, "")), width=14,
+                                command=lambda a=action: self._start_recording(a))
+            button.pack(side="right")
+            self._key_buttons[action] = button
+        self._key_note = tk.Label(body, text="", anchor="w", justify="left", wraplength=410,
+                                  foreground=theme.MUTED, background=theme.PANEL, font=("Segoe UI", 9))
+        self._key_note.pack(fill="x", pady=(6, 0))
+        ttk.Button(body, text="Restore default keys", command=lambda: (self.reset_keys(),
+                   self._key_note.configure(text="Default keys restored.", foreground=GOOD))).pack(anchor="w", pady=(8, 0))
+        self._dialog.bind("<Key>", self._record_key)
         row = tk.Frame(body, background=theme.PANEL)
         row.pack(fill="x", pady=(16, 0))
         ttk.Button(row, text="Done", command=self._close_dialog).pack(side="right")

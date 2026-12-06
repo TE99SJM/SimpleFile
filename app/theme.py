@@ -54,6 +54,8 @@ def apply_theme(root) -> ttk.Style:
     style.configure("TCheckbutton", background=BG, foreground=SOFT, indicatorbackground=FIELD,
                     indicatorforeground=GREEN)
     style.map("TCheckbutton", background=[("active", BG)], indicatorbackground=[("selected", ACCENT)])
+    style.configure("Dialog.TCheckbutton", background=PANEL, foreground=SOFT, indicatorbackground=FIELD)
+    style.map("Dialog.TCheckbutton", background=[("active", PANEL)], indicatorbackground=[("selected", ACCENT)])
     style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, bordercolor=BUTTON_BORDER,
                     padding=6)
     style.map("TEntry", bordercolor=[("focus", ACCENT)])

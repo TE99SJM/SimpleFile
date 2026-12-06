@@ -210,3 +210,59 @@ def test_settings_dialog_opens_and_closes(media_app):
     app._close_dialog()
     assert not app._dialog_open()
     assert app.undo_top.instate(["disabled"])
+
+
+class _Ev:
+    def __init__(self, keysym, state=0):
+        self.keysym, self.state = keysym, state
+
+
+def test_default_keys_navigate_in_simple_view(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    assert app._on_key(_Ev("Right")) == "break"
+    assert app.selected == str(app.folder_path / "b clip.avi")
+    app._on_key(_Ev("Left"))
+    assert app.selected == str(app.folder_path / "a photo.png")
+    app._on_key(_Ev("Down"))
+    assert app._dialog_open()
+    app._close_dialog()
+
+
+def test_custom_keys_take_effect_persist_and_update_tiles(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    ok, _ = app.set_key("next", "d")
+    assert ok and app._tile_keys["next"].cget("text") == "D"
+    assert app._on_key(_Ev("d")) == "break" and app.selected == str(app.folder_path / "b clip.avi")
+    assert app._on_key(_Ev("Right")) is None  # the old key no longer does anything
+    assert app.selected == str(app.folder_path / "b clip.avi")
+    assert app.settings.get("keys")["next"] == "d"
+    app.reset_keys()
+    assert app.keys == dict(__import__("app.keys", fromlist=["x"]).DEFAULTS)
+    assert app._tile_keys["next"].cget("text") == "Right"
+
+
+def test_custom_keys_are_ignored_while_typing_in_a_box(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    app.set_key("next", "d")
+    app._focus_class = lambda: "TEntry"  # the test window is withdrawn, so it cannot really take focus
+    assert app._on_key(_Ev("d")) is None  # plain keys must not steal typing
+    assert app.selected == str(app.folder_path / "a photo.png")
+
+
+def test_recording_a_key_in_settings(media_app):
+    app = media_app
+    app.open_settings()
+    app._start_recording("previous")
+    assert app._record_key(_Ev("Shift_L", 1)) == "break" and app._recording == "previous"  # modifier alone waits
+    assert app._record_key(_Ev("a")) == "break" and app._recording is None
+    assert app.keys["previous"] == "a"
+    app._start_recording("previous")
+    app._record_key(_Ev("Escape"))  # cancel keeps the old key
+    assert app.keys["previous"] == "a" and app._recording is None
+    app._start_recording("next")
+    app._record_key(_Ev("Tab"))  # reserved key is refused with a message
+    assert app.keys["next"] == "Right"
+    app._close_dialog()

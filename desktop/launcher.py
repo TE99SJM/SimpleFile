@@ -132,6 +132,20 @@ def run_selftest(report_path: str) -> int:
             check("undo after rename window", (folder / "a notes.txt").exists())
             app.set_slide_mode(False)
 
+            # Custom keys: remap Next to D, use it, then restore.
+            app.set_slide_mode(True)
+            app.select_path(str(folder / "a notes.txt"))
+            class Ev:
+                def __init__(self, keysym, state=0):
+                    self.keysym, self.state = keysym, state
+            app.set_key("next", "d")
+            before = app.selected
+            app._on_key(Ev("d"))
+            check("custom key moves to the next file", app.selected != before)
+            app.reset_keys()
+            check("default keys restored", app.keys["next"] == "Right")
+            app.set_slide_mode(False)
+
             # Rename each kind of file through the real UI path.
             for old, new in (("a notes.txt", "meeting-notes.txt"), ("b photo.png", "blue-box.png"),
                              ("c scan.pdf", "Invoice 2026.pdf"), ("d data.bin", "payload.bin")):

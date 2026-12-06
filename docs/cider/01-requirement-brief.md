@@ -25,3 +25,6 @@ The user located NeoPhoto (a self-hosted swipe photo organizer on their server, 
 
 ## Addendum 2026-12-06 (v0.4.0): completely simplified NeoPhoto UI
 The user asked for the completely simplified NeoPhoto UI, not just its colors. The default view is now NeoPhoto's single-screen layout: header (brand, Undo, List view, Settings), one working-folder picker, a counter with the file name, the preview card, and four action tiles. Renaming happens in a small window. The old list view, path bar, rename bar and thumbnail strip are still available (List view button, Settings).
+
+## Addendum 2026-12-06 (v0.5.0): customizable keys
+The user asked to customize the keys in Settings, as NeoPhoto does. Keys for previous, next, rename, open, play/pause, undo and list/simple view can be changed in Settings; the choice is saved and shown on the action tiles.
