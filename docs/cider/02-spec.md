@@ -19,14 +19,25 @@ A small Windows desktop app that lists a folder's contents, previews the selecte
 8. **Errors.** A file in use, missing, or protected produces a readable message; nothing else changes.
 9. **Packaging.** Following the NeoClip Desktop pattern, a `desktop/v0.1.0` branch has a GitHub Actions workflow (`build-windows.yml`) on a Windows runner that runs the tests, builds a single-file `SimpleFile.exe` with PyInstaller, runs that exe in `--selftest` mode (creates temp files, previews them, renames through the real UI code, checks results), and uploads the exe as a build artifact. A failing self-test publishes nothing.
 
+10. **Slide view (v0.2.0).** A Slides/List toggle. In Slides mode the file list is hidden and the window shows one item at a time on a large stage with Previous/Next buttons, a "3 of 12" counter, and a filmstrip of thumbnails below. Left/Right arrows (when the name box is not focused), Page Up/Page Down, and Alt+Left/Alt+Right move between items; clicking a thumbnail jumps to it. By default only photos, videos, and documents are shown (a checkbox shows everything). The rename box, undo, and all safety rules work unchanged, and "Next file after rename" advances the slide.
+11. **Video preview.** Common video files (mp4, mov, avi, mkv, wmv, webm, m4v, mpg/mpeg, flv, 3gp) show a poster frame with duration, size, and frame rate. Play/Pause plays the video silently in the window and a slider scrubs to any point. Open plays it with sound in the default player. A video that cannot be decoded shows details and the Open button still works.
+12. **Document preview.** PDFs show real pages with page controls. Word (.docx, .odt), PowerPoint (.pptx, .odp), and Excel (.xlsx, .ods) files show their text: slides and sheets are paged, and spreadsheets show the first rows as a table. Damaged or oversized files show a plain message.
+13. **Thumbnails** are generated in the background so the window stays responsive: photo thumbnails, PDF first pages, a video frame, and a labeled tile for other documents.
+
 ### Constraints and invariants
 - No overwrite, ever. No delete. No network.
+- Audio is not played inside the window; use Open for sound.
 - Windows naming rules are enforced on every OS so behavior is identical in tests and in the exe.
 
 ### Non-goals
 See requirement brief.
 
-### Acceptance checks
+### Acceptance checks (v0.2.0 additions)
+- B1 Tests cover video poster/frame/scrub, Office text extraction (docx, pptx, xlsx, ods/odt/odp), and corrupt or oversized files.
+- B2 On a virtual display: Slides mode shows a photo, a video (playing at least several frames, then scrubbed), a PDF, and a docx/pptx/xlsx; arrow keys change the item; thumbnails appear; a rename works from slide view and advances. Screenshots inspected.
+- B3 The Windows workflow run passes including the exe self-test extended for slides, video, and documents.
+
+### Acceptance checks (v0.1.0)
 - A1 `python -m pytest` passes (name validation, rename, collisions, case-only rename, undo, folder listing, each preview type).
 - A2 On a virtual display, the real app renames a real image, PDF, and text file through the UI using the preview; the files on disk afterward have the new names; screenshots show the preview pane.
 - A3 The workflow run on Windows succeeds, including the exe `--selftest`, and the artifact contains `SimpleFile.exe` (a Windows PE executable).

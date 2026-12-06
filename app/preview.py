@@ -7,7 +7,19 @@ import os
 from dataclasses import dataclass
 
 from .core import format_time, human_size
+from .documents import OFFICE_EXTENSIONS, DocumentError
+from .documents import extract as extract_document
+from .video import (
+    VIDEO_EXTENSIONS,
+    VideoClip,
+    VideoError,
+    frame_to_png,
+)
 
+DOCUMENT_EXTENSIONS = {
+    ".pdf", ".txt", ".md", ".rtf", ".csv", ".log", ".json", ".xml", ".html", ".htm", ".ini", ".cfg", ".yaml", ".yml",
+} | OFFICE_EXTENSIONS
+THUMB_SIZE = 96
 TEXT_LIMIT_BYTES = 64 * 1024
 TEXT_LIMIT_LINES = 400
 IMAGE_EXTENSIONS = {
@@ -17,12 +29,12 @@ IMAGE_EXTENSIONS = {
 
 @dataclass
 class Preview:
-    kind: str  # "text", "image", "pdf", "folder", "info", "error"
+    kind: str  # "text", "image", "pdf", "video", "doc", "folder", "info", "error"
     info: str  # short description shown above the preview
     text: str = ""  # for kind == "text" or notes for "info"/"error"
-    png: bytes = b""  # for kind == "image" or "pdf"
-    page: int = 0  # zero-based page shown (pdf)
-    pages: int = 0  # page count (pdf)
+    png: bytes = b""  # for kind == "image", "pdf", or "video" (poster frame)
+    page: int = 0  # zero-based page shown (pdf, slides, sheets)
+    pages: int = 0  # page count (pdf, slides, sheets)
 
 
 def file_details(path: str) -> str:
@@ -115,6 +127,48 @@ def _text_preview(data: bytes, truncated: bool) -> Preview | None:
     return Preview("text", f"Text, showing first {min(len(lines), TEXT_LIMIT_LINES)} line(s)", text=shown)
 
 
+def media_kind(path: str) -> str:
+    """Classify by extension: 'folder', 'image', 'video', 'document', or 'other'."""
+    if os.path.isdir(path):
+        return "folder"
+    ext = os.path.splitext(path)[1].lower()
+    if ext in IMAGE_EXTENSIONS:
+        return "image"
+    if ext in VIDEO_EXTENSIONS:
+        return "video"
+    if ext in DOCUMENT_EXTENSIONS:
+        return "document"
+    return "other"
+
+
+def _video_preview(path: str, box_w: int, box_h: int) -> Preview:
+    clip = None
+    try:
+        clip = VideoClip(path)
+        frame = clip.poster()
+        if frame is None:
+            raise VideoError("The first frame of this video could not be decoded.")
+        return Preview("video", clip.describe(), png=frame_to_png(frame, box_w, box_h))
+    except VideoError as exc:
+        return Preview("info", "Video", text=f"{exc}\nUse Open to play it in your default player.")
+    except ImportError:
+        return Preview("info", "Video", text="Video preview needs OpenCV, which is not available.")
+    finally:
+        if clip:
+            clip.close()
+
+
+def _office_preview(path: str, ext: str, page: int) -> Preview:
+    try:
+        doc = extract_document(path, ext, page)
+    except DocumentError as exc:
+        return Preview("info", "Document", text=str(exc))
+    info = doc.label
+    if doc.pages > 1 or doc.page_name:
+        info += f"  |  {doc.page_name or 'Page'} ({doc.page + 1} of {doc.pages})"
+    return Preview("doc", info, text=doc.text, page=doc.page, pages=doc.pages)
+
+
 def build_preview(path: str, box_w: int = 600, box_h: int = 500, page: int = 0) -> Preview:
     """Return a preview for `path`. Never raises; problems become kind == 'error' or 'info'."""
     try:
@@ -133,6 +187,10 @@ def build_preview(path: str, box_w: int = 600, box_h: int = 500, page: int = 0) 
                 return Preview("info", "PDF", text="PDF preview needs PyMuPDF, which is not available.")
             except Exception as exc:  # corrupt PDFs raise many kinds of errors
                 return Preview("error", "PDF", text=f"This PDF could not be previewed: {exc}")
+        if ext in VIDEO_EXTENSIONS:
+            return _video_preview(path, box_w, box_h)
+        if ext in OFFICE_EXTENSIONS:
+            return _office_preview(path, ext, page)
         if ext in IMAGE_EXTENSIONS:
             try:
                 return _image_preview(path, box_w, box_h)
@@ -152,3 +210,60 @@ def build_preview(path: str, box_w: int = 600, box_h: int = 500, page: int = 0) 
         return Preview("error", "Cannot open", text="Windows will not let SimpleFile read this file.")
     except OSError as exc:
         return Preview("error", "Cannot open", text=f"Cannot read this file: {exc.strerror or exc}")
+
+
+def _tile(label: str, color: str = "#d6d6d6"):
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (THUMB_SIZE, THUMB_SIZE), color)
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.load_default(size=20)
+    except TypeError:  # very old Pillow
+        font = ImageFont.load_default()
+    draw.text((THUMB_SIZE / 2, THUMB_SIZE / 2), label[:5], fill="#444444", font=font, anchor="mm")
+    return img
+
+
+def make_thumbnail(path: str) -> bytes:
+    """Return a square PNG thumbnail (THUMB_SIZE px) for any item. Never raises."""
+    from PIL import Image, ImageDraw, ImageOps
+
+    kind = media_kind(path)
+    ext = os.path.splitext(path)[1][1:].upper()
+    try:
+        inner = None
+        if kind == "folder":
+            tile = _tile("FOLDER", "#e8d9a8")
+        elif kind == "image":
+            with Image.open(path) as img:
+                img.load()
+                inner = ImageOps.exif_transpose(img).convert("RGB")
+        elif kind == "video":
+            png = _video_preview(path, THUMB_SIZE * 2, THUMB_SIZE * 2).png
+            inner = Image.open(io.BytesIO(png)).convert("RGB") if png else None
+        elif path.lower().endswith(".pdf"):
+            import pymupdf
+
+            with pymupdf.open(path) as doc:
+                if doc.needs_pass or doc.page_count == 0:
+                    inner = None
+                else:
+                    pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(0.3, 0.3), alpha=False)
+                    inner = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+        if kind == "folder":
+            pass
+        elif inner is None:
+            tile = _tile(ext or "FILE")
+        else:
+            inner.thumbnail((THUMB_SIZE, THUMB_SIZE))
+            tile = Image.new("RGB", (THUMB_SIZE, THUMB_SIZE), "#2b2b2b" if kind == "video" else "#d6d6d6")
+            tile.paste(inner, ((THUMB_SIZE - inner.width) // 2, (THUMB_SIZE - inner.height) // 2))
+            if kind == "video":
+                d = ImageDraw.Draw(tile)
+                d.polygon([(8, 70), (8, 90), (24, 80)], fill="#ffffff")
+    except Exception:
+        tile = _tile(ext or "FILE")
+    buf = io.BytesIO()
+    tile.save(buf, "PNG")
+    return buf.getvalue()

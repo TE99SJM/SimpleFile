@@ -71,3 +71,104 @@ def test_undo_button_flow(app):
     app.do_rename()
     assert app.do_undo()
     assert (app.folder_path / "a.txt").exists()
+
+
+@pytest.fixture
+def media_app(tmp_path, builders):
+    from PIL import Image
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display available")
+    root.withdraw()
+    folder = tmp_path / "media"
+    folder.mkdir()
+    Image.new("RGB", (300, 200), (20, 90, 160)).save(folder / "a photo.png")
+    builders.avi(folder / "b clip.avi", frames=30, fps=10)
+    builders.docx(folder / "c doc.docx", ["Hello"])
+    (folder / "d archive.zip").write_bytes(b"PK")
+    a = SimpleFileApp(root, str(folder), settings=Settings(tmp_path / "s.json"), quiet=True)
+    a.folder_path = folder
+    yield a
+    try:
+        a.close()
+    except tk.TclError:
+        pass
+
+
+def _settle(app, ms=300):
+    import time
+
+    end = time.time() + ms / 1000
+    while time.time() < end:
+        app.root.update()
+        time.sleep(0.01)
+
+
+def test_slide_mode_navigation_and_filter(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    assert app.slide_mode.get() and app.selected == str(app.folder_path / "a photo.png")
+    assert app.counter.cget("text") == "1 of 3"  # the zip is filtered out
+    app.step(1)
+    assert app.selected == str(app.folder_path / "b clip.avi")
+    app.step(1)
+    app.step(1)  # clamps at the last item
+    assert app.selected == str(app.folder_path / "c doc.docx") and app.counter.cget("text") == "3 of 3"
+    app.media_only.set(False)
+    app._on_filter_change()
+    assert app.counter.cget("text") == "3 of 4"
+    app.set_slide_mode(False)
+    assert not app.slide_mode.get()
+
+
+def test_filmstrip_thumbnails_load_in_background(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    _settle(app, 1500)
+    assert set(app._thumb_labels) == {str(app.folder_path / n) for n in ("a photo.png", "b clip.avi", "c doc.docx")}
+    assert all(str(app.folder_path / n) in app._thumbs for n in ("a photo.png", "b clip.avi", "c doc.docx"))
+
+
+def test_video_plays_and_scrubs_then_stops_on_navigation(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    app.step(1)
+    app.refresh_preview()
+    assert app.video is not None and app.preview.kind == "video"
+    app.toggle_play()
+    _settle(app, 500)
+    assert app.playing and app.video.pos > 2
+    app.toggle_play()
+    assert not app.playing
+    app.scrub.set(800)
+    _settle(app, 100)
+    assert 20 <= app.video.pos <= 26
+    app.step(1)  # moving to another slide releases the video
+    assert app.video is None and not app.playing
+
+
+def test_rename_from_slide_view_advances_and_keeps_thumbnail(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    _settle(app, 1200)
+    old = str(app.folder_path / "a photo.png")
+    assert old in app._thumbs
+    app.new_name.set("Sunrise.png")
+    assert app.do_rename()
+    new = str(app.folder_path / "Sunrise.png")
+    assert (app.folder_path / "Sunrise.png").exists() and new in app._thumbs and old not in app._thumbs
+    assert app.selected == str(app.folder_path / "b clip.avi")  # advanced to the next slide
+
+
+def test_document_pager(media_app, builders):
+    app = media_app
+    builders.pptx(app.folder_path / "e deck.pptx", [["One"], ["Two"], ["Three"]])
+    app.refresh()
+    app.select_path(str(app.folder_path / "e deck.pptx"))
+    app.refresh_preview()
+    assert app.preview.kind == "doc" and app.preview.pages == 3
+    app.change_page(1)
+    assert "Two" in app.text_widget.get("1.0", "end")
+    assert app.page_label.cget("text") == "Slide 2 of 3"

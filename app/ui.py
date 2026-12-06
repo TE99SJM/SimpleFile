@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import base64
 import os
+import queue
 import subprocess
 import sys
+import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -18,8 +21,9 @@ from .core import (
     list_folder,
     rename_path,
 )
-from .preview import Preview, build_preview, file_details
+from .preview import Preview, build_preview, file_details, make_thumbnail, media_kind
 from .settings import Settings
+from .video import VideoClip, VideoError, format_duration, frame_to_ppm
 
 GOOD, BAD, WARN, MUTED = "#0a7a2f", "#b00020", "#b35c00", "#555555"
 
@@ -55,7 +59,24 @@ class SimpleFileApp:
         self.pdf_page = 0
         self._photo: tk.PhotoImage | None = None
         self._preview_job: str | None = None
+        # slide view / video / thumbnails
+        self.video: VideoClip | None = None
+        self.playing = False
+        self._play_job: str | None = None
+        self._play_started = 0.0
+        self._play_start_pos = 0
+        self._scrub_lock = False
+        self._thumbs: dict[str, tk.PhotoImage] = {}
+        self._thumb_labels: dict[str, tk.Label] = {}
+        self._thumb_gen = 0
+        self._jobs: queue.Queue = queue.Queue()
+        self._results: queue.Queue = queue.Queue()
+        self._worker: threading.Thread | None = None
+        self._poll_job: str | None = None
+        self._strip_items: list[str] = []
 
+        self.slide_mode = tk.BooleanVar(value=False)
+        self.media_only = tk.BooleanVar(value=bool(self.settings.get("media_only", True)))
         self.show_hidden = tk.BooleanVar(value=bool(self.settings.get("show_hidden", False)))
         self.next_after = tk.BooleanVar(value=bool(self.settings.get("next_after_rename", True)))
         self.new_name = tk.StringVar()
@@ -69,6 +90,8 @@ class SimpleFileApp:
 
         folder, select = self._resolve_start(start)
         self.load_folder(folder, select=select)
+        if self.settings.get("slide_mode", False):
+            self.set_slide_mode(True)
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
@@ -79,6 +102,8 @@ class SimpleFileApp:
         ttk.Button(bar, text="Open Files...", command=self.choose_files).pack(side="left", padx=(6, 0))
         ttk.Button(bar, text="Up", width=5, command=self.go_up).pack(side="left", padx=(6, 0))
         ttk.Button(bar, text="Refresh", command=self.refresh).pack(side="left", padx=(6, 0))
+        self.view_btn = ttk.Button(bar, text="Slide view", command=self.toggle_slide_mode)
+        self.view_btn.pack(side="left", padx=(6, 0))
         self.path_entry = ttk.Entry(bar, textvariable=self.path_var)
         self.path_entry.pack(side="left", fill="x", expand=True, padx=8)
         self.path_entry.bind("<Return>", lambda e: self.load_folder(self.path_var.get().strip().strip('"')))
@@ -90,8 +115,10 @@ class SimpleFileApp:
 
         panes = ttk.PanedWindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=8, pady=4)
+        self.panes = panes
 
         left = ttk.Frame(panes)
+        self.left = left
         cols = ("type", "size", "modified")
         self.tree = ttk.Treeview(left, columns=cols, selectmode="browse")
         self.tree.heading("#0", text="Name")
@@ -114,6 +141,13 @@ class SimpleFileApp:
 
         right = ttk.Frame(panes, padding=(8, 0, 0, 0))
         panes.add(right, weight=3)
+        self.nav = ttk.Frame(right)  # shown only in slide view
+        ttk.Button(self.nav, text="< Previous", command=lambda: self.step(-1)).pack(side="left")
+        self.counter = ttk.Label(self.nav, text="", anchor="center")
+        self.counter.pack(side="left", fill="x", expand=True)
+        ttk.Checkbutton(self.nav, text="Photos, videos and documents only", variable=self.media_only,
+                        command=self._on_filter_change).pack(side="right", padx=(0, 8))
+        ttk.Button(self.nav, text="Next >", command=lambda: self.step(1)).pack(side="right", padx=(0, 8))
         self.info_label = ttk.Label(right, text="Select a file to see a preview.", wraplength=520, justify="left")
         self.info_label.pack(fill="x", pady=(0, 4))
         self.pager = ttk.Frame(right)
@@ -126,6 +160,28 @@ class SimpleFileApp:
         self.stage = ttk.Frame(right, relief="sunken", borderwidth=1)
         self.stage.pack(fill="both", expand=True)
         self.stage.pack_propagate(False)
+        self.stage.configure(takefocus=True)
+        # video controls (below the stage, shown for videos)
+        self.vbar = ttk.Frame(right)
+        self.play_btn = ttk.Button(self.vbar, text="Play", width=7, command=self.toggle_play)
+        self.play_btn.pack(side="left")
+        self.scrub = ttk.Scale(self.vbar, from_=0, to=1000, orient="horizontal", command=self._on_scrub)
+        self.scrub.pack(side="left", fill="x", expand=True, padx=8)
+        self.time_label = ttk.Label(self.vbar, text="0:00 / 0:00", width=14, anchor="e")
+        self.time_label.pack(side="left")
+        # thumbnail filmstrip (below the stage, shown in slide view)
+        self.strip_frame = ttk.Frame(right)
+        self.strip_canvas = tk.Canvas(self.strip_frame, height=124, highlightthickness=0, background="#cfcfcf")
+        self.strip_scroll = ttk.Scrollbar(self.strip_frame, orient="horizontal", command=self.strip_canvas.xview)
+        self.strip_canvas.configure(xscrollcommand=self.strip_scroll.set)
+        self.strip_canvas.pack(fill="x")
+        self.strip_scroll.pack(fill="x")
+        self.strip_inner = tk.Frame(self.strip_canvas, background="#cfcfcf")
+        self.strip_canvas.create_window((0, 0), window=self.strip_inner, anchor="nw")
+        self.strip_inner.bind("<Configure>",
+                              lambda e: self.strip_canvas.configure(scrollregion=self.strip_canvas.bbox("all")))
+        self._blank = tk.PhotoImage(width=96, height=96)
+        self._blank.put("#bdbdbd", to=(0, 0, 96, 96))
         self.image_label = tk.Label(self.stage, background="#e9e9e9")
         self.text_frame = ttk.Frame(self.stage)
         self.text_widget = tk.Text(self.text_frame, wrap="none", font=("Consolas", 10), state="disabled",
@@ -143,6 +199,12 @@ class SimpleFileApp:
         root.bind("<Control-o>", lambda e: self.choose_folder())
         root.bind("<Alt-Up>", lambda e: self.go_up())
         self.tree.bind("<Control-z>", lambda e: self.do_undo())
+        root.bind("<Left>", lambda e: self._arrow(-1))
+        root.bind("<Right>", lambda e: self._arrow(1))
+        root.bind("<space>", lambda e: self._space())
+        for seq, d in (("<Prior>", -1), ("<Next>", 1), ("<Alt-Left>", -1), ("<Alt-Right>", 1)):
+            root.bind(seq, lambda e, d=d: self.step(d) if self.slide_mode.get() else None)
+        root.bind("<Control-m>", lambda e: self.toggle_slide_mode())
 
     def _build_rename_bar(self, parent: ttk.Frame) -> None:
         row = ttk.Frame(parent)
@@ -224,6 +286,7 @@ class SimpleFileApp:
         self._clear_preview("Select a file to see a preview.")
         self.new_name.set("")
         self._update_buttons()
+        self.rebuild_strip()
         if select and self.tree.exists(select):
             self.select_path(select)
         elif not entries:
@@ -247,7 +310,9 @@ class SimpleFileApp:
             return  # the same item was already handled (select_path fires this directly, then Tk queues it again)
         self.selected = chosen
         self.pdf_page = 0
+        self._stop_video()
         self._update_buttons()
+        self._update_nav()
         if not self.selected:
             self._clear_preview("Select a file to see a preview.")
             self.new_name.set("")
@@ -289,7 +354,7 @@ class SimpleFileApp:
 
     # ----------------------------------------------------------------- preview
     def _on_stage_resize(self, _event=None) -> None:
-        if self.preview and self.preview.kind in ("image", "pdf"):
+        if self.preview and self.preview.kind in ("image", "pdf", "video") and not self.playing:
             if self._preview_job:
                 self.root.after_cancel(self._preview_job)
             self._preview_job = self.root.after(200, self.refresh_preview)
@@ -297,8 +362,8 @@ class SimpleFileApp:
     def refresh_preview(self) -> None:
         """Build and display the preview for the selected item right now."""
         self._preview_job = None
-        if not self.selected:
-            return
+        if not self.selected or self.playing:
+            return  # never interrupt a playing video; selecting another item stops it first
         self.root.update_idletasks()
         w = max(self.stage.winfo_width() - 8, 200)
         h = max(self.stage.winfo_height() - 8, 200)
@@ -309,40 +374,309 @@ class SimpleFileApp:
         for widget in (self.image_label, self.text_frame, self.note_label):
             widget.place_forget()
         self.pager.pack_forget()
+        self.vbar.pack_forget()
 
     def _clear_preview(self, note: str) -> None:
         self.preview = None
+        self._stop_video()
         self._hide_stage_children()
         self.info_label.configure(text=note)
         self.note_label.configure(text="")
 
     def _show_preview(self, pv: Preview) -> None:
+        self._stop_video()
         self._hide_stage_children()
         base = os.path.basename(self.selected or "")
         self.info_label.configure(text=f"{base}\n{pv.info}")
-        if pv.kind in ("image", "pdf"):
+        if pv.kind in ("image", "pdf", "video"):
             self._photo = tk.PhotoImage(data=base64.b64encode(pv.png))
             self.image_label.configure(image=self._photo)
             self.image_label.place(relx=0.5, rely=0.5, anchor="center")
-            if pv.kind == "pdf" and pv.pages > 1:
-                self.pager.pack(fill="x", pady=(0, 4), before=self.stage)
-                self.page_label.configure(text=f"Page {pv.page + 1} of {pv.pages}")
-                self.prev_btn.state(["!disabled"] if pv.page > 0 else ["disabled"])
-                self.next_btn.state(["!disabled"] if pv.page < pv.pages - 1 else ["disabled"])
-        elif pv.kind == "text":
+        if pv.kind in ("pdf", "doc") and pv.pages > 1:
+            self.pager.pack(fill="x", pady=(0, 4), before=self.stage)
+            noun = "Page" if pv.kind == "pdf" or "Word" in pv.info else ("Sheet" if "Excel" in pv.info or "spreadsheet" in pv.info else "Slide")
+            self.page_label.configure(text=f"{noun} {pv.page + 1} of {pv.pages}")
+            self.prev_btn.state(["!disabled"] if pv.page > 0 else ["disabled"])
+            self.next_btn.state(["!disabled"] if pv.page < pv.pages - 1 else ["disabled"])
+        if pv.kind == "video":
+            self._open_video()
+        elif pv.kind in ("text", "doc"):
             self.text_widget.configure(state="normal")
             self.text_widget.delete("1.0", "end")
             self.text_widget.insert("1.0", pv.text)
             self.text_widget.configure(state="disabled")
             self.text_frame.place(relx=0, rely=0, relwidth=1, relheight=1)
-        else:
+        elif pv.kind not in ("image", "pdf"):
             self.note_label.configure(text=pv.text, foreground=BAD if pv.kind == "error" else MUTED)
             self.note_label.place(relx=0.5, rely=0.5, anchor="center")
 
     def change_page(self, delta: int) -> None:
-        if self.preview and self.preview.kind == "pdf":
+        if self.preview and self.preview.kind in ("pdf", "doc"):
             self.pdf_page = max(0, min(self.preview.pages - 1, self.pdf_page + delta))
             self.refresh_preview()
+
+    # -------------------------------------------------------------------- video
+    def _stage_box(self) -> tuple[int, int]:
+        self.root.update_idletasks()
+        return max(self.stage.winfo_width() - 8, 200), max(self.stage.winfo_height() - 8, 200)
+
+    def _open_video(self) -> None:
+        """Open the selected video for playback and show its controls (silent preview)."""
+        try:
+            self.video = VideoClip(self.selected)  # type: ignore[arg-type]
+        except (VideoError, ImportError):
+            self.video = None
+            return
+        self.play_btn.configure(text="Play")
+        self._set_scrub(0.0)
+        self._update_time_label()
+        self.vbar.pack(side="bottom", fill="x", pady=(6, 0), before=self.stage)
+
+    def _stop_video(self) -> None:
+        if self._play_job:
+            self.root.after_cancel(self._play_job)
+            self._play_job = None
+        self.playing = False
+        if self.video:
+            self.video.close()
+            self.video = None
+        try:
+            self.play_btn.configure(text="Play")
+        except tk.TclError:
+            pass
+
+    def toggle_play(self) -> None:
+        if not self.video:
+            return
+        if self.playing:
+            self._pause()
+            return
+        if self.video.frames and self.video.pos >= self.video.frames - 1:
+            self.video.seek(0)
+        if self._preview_job:
+            self.root.after_cancel(self._preview_job)
+            self._preview_job = None
+        self.playing = True
+        self.play_btn.configure(text="Pause")
+        self._play_started = time.perf_counter()
+        self._play_start_pos = self.video.pos
+        self._tick()
+
+    def _pause(self) -> None:
+        self.playing = False
+        if self._play_job:
+            self.root.after_cancel(self._play_job)
+            self._play_job = None
+        self.play_btn.configure(text="Play")
+
+    def _tick(self) -> None:
+        self._play_job = None
+        if not self.playing or not self.video:
+            return
+        video = self.video
+        # If decoding is slower than real time, drop frames so the picture keeps up with the clock.
+        wanted = self._play_start_pos + int((time.perf_counter() - self._play_started) * video.fps)
+        for _ in range(min(max(wanted - video.pos - 1, 0), 8)):
+            video.skip_frame()
+        started = time.perf_counter()
+        frame = video.read_frame()
+        if frame is None:  # reached the end
+            self._pause()
+            video.seek(0)
+            self._set_scrub(0.0)
+            self._update_time_label()
+            return
+        self._draw_frame(frame)
+        self._set_scrub(video.pos / video.frames if video.frames else 0.0)
+        self._update_time_label()
+        delay = max(1, int(1000 / video.fps - (time.perf_counter() - started) * 1000))
+        self._play_job = self.root.after(delay, self._tick)
+
+    def _draw_frame(self, frame) -> None:
+        w, h = self._stage_box()
+        self._photo = tk.PhotoImage(data=frame_to_ppm(frame, w, h))
+        self.image_label.configure(image=self._photo)
+
+    def _set_scrub(self, fraction: float) -> None:
+        self._scrub_lock = True
+        try:
+            self.scrub.set(max(0.0, min(1.0, fraction)) * 1000)
+        finally:
+            self._scrub_lock = False
+
+    def _on_scrub(self, value: str) -> None:
+        if self._scrub_lock or not self.video:
+            return
+        self.video.seek_fraction(float(value) / 1000)
+        frame = self.video.read_frame()
+        if frame is not None:
+            self._draw_frame(frame)
+            self.video.seek(self.video.pos - 1)
+        if self.playing:  # restart the clock from the new position
+            self._play_started = time.perf_counter()
+            self._play_start_pos = self.video.pos
+        self._update_time_label()
+
+    def _update_time_label(self) -> None:
+        if self.video:
+            self.time_label.configure(
+                text=f"{format_duration(self.video.position_seconds)} / {format_duration(self.video.duration)}")
+
+    def _space(self) -> None:
+        if self.video and self._focus_class() not in ("TEntry", "Entry", "Text"):
+            self.toggle_play()
+
+    # ----------------------------------------------------------------- slide view
+    def _focus_class(self) -> str:
+        try:
+            widget = self.root.focus_get()
+            return widget.winfo_class() if widget else ""
+        except (KeyError, tk.TclError):
+            return ""
+
+    def toggle_slide_mode(self) -> None:
+        self.set_slide_mode(not self.slide_mode.get())
+
+    def set_slide_mode(self, on: bool) -> None:
+        if on == self.slide_mode.get():
+            return
+        self.slide_mode.set(on)
+        self.settings.set("slide_mode", on)
+        if on:
+            self.panes.forget(self.left)
+            self.nav.pack(fill="x", pady=(0, 6), before=self.info_label)
+            self.strip_frame.pack(side="bottom", fill="x", pady=(6, 0), before=self.stage)
+            self.view_btn.configure(text="List view")
+            self.rebuild_strip()
+            self.stage.focus_set()
+            if not self.selected:
+                items = self._slide_items()
+                if items:
+                    self.select_path(items[0])
+        else:
+            self.nav.pack_forget()
+            self.strip_frame.pack_forget()
+            self.panes.insert(0, self.left, weight=2)
+            self.view_btn.configure(text="Slide view")
+            if self.selected and self.tree.exists(self.selected):
+                self.tree.see(self.selected)
+        self._update_nav()
+        if self.selected:
+            self._on_stage_resize()
+
+    def _slide_items(self) -> list[str]:
+        paths = [p for p in self.tree.get_children() if not os.path.isdir(p)]
+        if self.media_only.get():
+            paths = [p for p in paths if p == self.selected or media_kind(p) in ("image", "video", "document")]
+        return paths
+
+    def _on_filter_change(self) -> None:
+        self.settings.set("media_only", bool(self.media_only.get()))
+        self.rebuild_strip()
+        self._update_nav()
+
+    def step(self, delta: int) -> None:
+        items = self._slide_items()
+        if not items:
+            return
+        i = items.index(self.selected) if self.selected in items else (-1 if delta > 0 else len(items))
+        j = max(0, min(len(items) - 1, i + delta))
+        if items[j] != self.selected:
+            self.select_path(items[j])
+
+    def _arrow(self, delta: int) -> None:
+        if self.slide_mode.get() and self._focus_class() not in ("TEntry", "Entry", "Text"):
+            self.step(delta)
+
+    def _update_nav(self) -> None:
+        if not self.slide_mode.get():
+            return
+        items = self._slide_items()
+        if self.selected in items:
+            self.counter.configure(text=f"{items.index(self.selected) + 1} of {len(items)}")
+        else:
+            self.counter.configure(text=f"{len(items)} item(s)")
+        self._highlight_strip()
+
+    # ----------------------------------------------------------------- filmstrip
+    MAX_STRIP_ITEMS = 500
+
+    def rebuild_strip(self) -> None:
+        if not self.slide_mode.get():
+            return
+        self._thumb_gen += 1
+        for child in self.strip_inner.winfo_children():
+            child.destroy()
+        self._thumb_labels = {}
+        self._strip_items = self._slide_items()[: self.MAX_STRIP_ITEMS]
+        while not self._jobs.empty():
+            try:
+                self._jobs.get_nowait()
+            except queue.Empty:
+                break
+        for col, path in enumerate(self._strip_items):
+            name = os.path.basename(path)
+            short = name if len(name) <= 14 else name[:6] + "..." + name[-6:]
+            lbl = tk.Label(self.strip_inner, image=self._thumbs.get(path, self._blank), text=short, compound="top",
+                           font=("Segoe UI", 8), background="#cfcfcf", borderwidth=0, highlightthickness=3,
+                           highlightbackground="#cfcfcf", cursor="hand2")
+            lbl.grid(row=0, column=col, padx=2, pady=2)
+            lbl.bind("<Button-1>", lambda e, p=path: self.select_path(p))
+            self._thumb_labels[path] = lbl
+        start = self._strip_items.index(self.selected) if self.selected in self._strip_items else 0
+        order = sorted(range(len(self._strip_items)), key=lambda i: abs(i - start))
+        for i in order:
+            path = self._strip_items[i]
+            if path not in self._thumbs:
+                self._jobs.put((self._thumb_gen, path))
+        if self._worker is None:
+            self._worker = threading.Thread(target=self._thumb_worker, daemon=True)
+            self._worker.start()
+            self._poll_job = self.root.after(60, self._poll_thumbs)
+        self._highlight_strip()
+
+    def _thumb_worker(self) -> None:
+        while True:
+            gen, path = self._jobs.get()
+            if gen != self._thumb_gen:
+                continue
+            try:
+                png = make_thumbnail(path)
+            except Exception:
+                continue
+            self._results.put((gen, path, png))
+
+    def _poll_thumbs(self) -> None:
+        try:
+            while True:
+                _gen, path, png = self._results.get_nowait()
+                photo = tk.PhotoImage(data=base64.b64encode(png))
+                self._thumbs[path] = photo
+                lbl = self._thumb_labels.get(path)
+                if lbl is not None and lbl.winfo_exists():
+                    lbl.configure(image=photo)
+        except queue.Empty:
+            pass
+        except tk.TclError:
+            return
+        try:
+            self._poll_job = self.root.after(80, self._poll_thumbs)
+        except tk.TclError:
+            pass
+
+    def _highlight_strip(self) -> None:
+        for path, lbl in self._thumb_labels.items():
+            try:
+                lbl.configure(highlightbackground="#1f6feb" if path == self.selected else "#cfcfcf")
+            except tk.TclError:
+                continue
+        lbl = self._thumb_labels.get(self.selected or "")
+        if lbl is not None:
+            self.root.update_idletasks()
+            total = max(self.strip_inner.winfo_width(), 1)
+            view = self.strip_canvas.winfo_width()
+            x = lbl.winfo_x() + lbl.winfo_width() / 2
+            self.strip_canvas.xview_moveto(max(0.0, min(1.0, (x - view / 2) / total)))
 
     # ------------------------------------------------------------------ rename
     def focus_rename(self) -> None:
@@ -400,6 +734,8 @@ class SimpleFileApp:
             self.report_error(str(exc))
             return False
         self.history.record(old_path, new_path)
+        if old_path in self._thumbs:
+            self._thumbs[new_path] = self._thumbs.pop(old_path)
         self.load_folder(self.folder)
         target = nxt if (nxt and self.tree.exists(nxt)) else new_path
         self.select_path(target)
@@ -418,6 +754,8 @@ class SimpleFileApp:
             self.report_error(str(exc))
             self._update_buttons()
             return False
+        if now_path in self._thumbs:
+            self._thumbs[before_path] = self._thumbs.pop(now_path)
         self.load_folder(self.folder)
         self.select_path(before_path)
         self.set_message(f'Undone. Restored "{os.path.basename(before_path)}".', GOOD)
@@ -436,8 +774,17 @@ class SimpleFileApp:
     def _save_prefs(self) -> None:
         self.settings.set("show_hidden", bool(self.show_hidden.get()))
         self.settings.set("next_after_rename", bool(self.next_after.get()))
+        self.settings.set("media_only", bool(self.media_only.get()))
+        self.settings.set("slide_mode", bool(self.slide_mode.get()))
 
     def close(self) -> None:
+        self._stop_video()
+        for job in (self._poll_job, self._preview_job):
+            if job:
+                try:
+                    self.root.after_cancel(job)
+                except tk.TclError:
+                    pass
         self._save_prefs()
         try:
             self.settings.set("geometry", self.root.geometry())

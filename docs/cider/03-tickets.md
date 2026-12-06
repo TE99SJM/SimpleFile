@@ -7,3 +7,13 @@
 | T3 | Tk UI wiring list, preview, rename box, undo, flow (`app/app.py`) | T1, T2 | A2 | done |
 | T4 | Selftest mode, PyInstaller build, GitHub Actions, release | T1-T3 | A3 | done |
 | T5 | README, command catalog, review record | T1-T4 | A4 | done |
+
+## v0.2.0 slide view
+
+| ID | Title | Depends on | Acceptance | Status |
+|----|-------|-----------|-----------|--------|
+| T6 | Video module (`app/video.py`): poster, frame at time, sequential read + tests | none | B1 | done |
+| T7 | Office document text extraction and paged doc preview (`app/documents.py`, `app/preview.py`) + tests | none | B1 | done |
+| T8 | Thumbnail generation for photo, video, PDF, documents (`app/preview.py`) + tests | T6, T7 | B1 | done |
+| T9 | Slide view UI: toggle, navigation, filmstrip with background thumbnails, video controls, doc pager (`app/ui.py`) | T6-T8 | B2 | done |
+| T10 | Extend self-test, workflow trigger for `desktop/**`, README, catalog, review | T9 | B3 | done |

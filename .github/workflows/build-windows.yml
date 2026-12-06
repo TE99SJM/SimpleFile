@@ -2,7 +2,7 @@ name: Build SimpleFile for Windows
 on:
   workflow_dispatch:
   push:
-    branches: [desktop/v0.1.0]
+    branches: ["desktop/**"]
 jobs:
   windows:
     runs-on: windows-latest

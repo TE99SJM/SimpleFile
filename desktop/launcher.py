@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 import traceback
 
 # Make `import app` work when run as `python desktop/launcher.py` and inside PyInstaller.
@@ -53,6 +54,13 @@ def run_selftest(report_path: str) -> int:
             doc.close()
             (folder / "d data.bin").write_bytes(bytes(range(256)) * 4)
             (folder / "taken.txt").write_text("already here", encoding="utf-8")
+            make_video(folder / "e clip.avi")
+            make_zip(folder / "f letter.docx", {"word/document.xml":
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                "<w:p><w:r><w:t>Dear neighbor</w:t></w:r></w:p></w:body></w:document>"})
+            make_zip(folder / "g deck.pptx", {f"ppt/slides/slide{n}.xml":
+                f'<sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:p><a:r><a:t>Slide text {n}</a:t></a:r></a:p></sld>'
+                for n in (1, 2)})
 
             root = tk.Tk()
             root.withdraw()
@@ -75,6 +83,41 @@ def run_selftest(report_path: str) -> int:
             check("pdf next page", app.preview.page == 1)
             pv = show("d data.bin")
             check("binary file shows no-preview note", pv.kind == "info")
+
+            pv = show("e clip.avi")
+            check("video preview", pv.kind == "video" and app.video is not None, pv.info)
+            app.toggle_play()
+            end = time.time() + 0.6
+            while time.time() < end:
+                root.update()
+                time.sleep(0.01)
+            check("video plays", app.playing and app.video.pos > 1)
+            app.toggle_play()
+            app.scrub.set(900)
+            root.update()
+            check("video scrub", app.video.pos >= 20, f"frame {app.video.pos}")
+            pv = show("f letter.docx")
+            check("word document preview", pv.kind == "doc" and "Dear neighbor" in pv.text)
+            pv = show("g deck.pptx")
+            check("powerpoint slide pager", pv.kind == "doc" and pv.pages == 2)
+            app.change_page(1)
+            check("powerpoint next slide", "Slide text 2" in app.text_widget.get("1.0", "end"))
+
+            # Slide view: navigation, filmstrip thumbnails, and renaming from a slide.
+            app.set_slide_mode(True)
+            root.update()
+            check("slide view lists photos, videos and documents", len(app._slide_items()) == 7,
+                  str(len(app._slide_items())))
+            app.select_path(str(folder / "a notes.txt"))
+            app.step(1)
+            check("slide next", os.path.basename(app.selected) == "b photo.png", os.path.basename(app.selected))
+            end = time.time() + 5
+            while time.time() < end and len(app._thumbs) < len(app._strip_items):
+                root.update()
+                time.sleep(0.02)
+            check("filmstrip thumbnails generated", len(app._thumbs) == len(app._strip_items),
+                  f"{len(app._thumbs)}/{len(app._strip_items)}")
+            app.set_slide_mode(False)
 
             # Rename each kind of file through the real UI path.
             for old, new in (("a notes.txt", "meeting-notes.txt"), ("b photo.png", "blue-box.png"),
@@ -103,6 +146,25 @@ def run_selftest(report_path: str) -> int:
     with open(report_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0 if failures == 0 else 1
+
+
+def make_zip(path, files: dict) -> None:
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+
+
+def make_video(path) -> None:
+    import cv2
+    import numpy as np
+
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (320, 200))
+    for i in range(30):
+        frame = np.full((200, 320, 3), (i * 8 % 255, 100, 200), np.uint8)
+        writer.write(frame)
+    writer.release()
 
 
 def main(argv: list[str] | None = None) -> int:

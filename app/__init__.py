@@ -1,3 +1,3 @@
 """SimpleFile: browse, preview, and safely rename files."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

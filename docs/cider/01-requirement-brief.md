@@ -12,3 +12,10 @@
 - **Edge cases:** Windows-invalid characters and reserved names (`CON`, `NUL`, ...), trailing dots/spaces, name collisions (case-insensitive), case-only renames, file in use by another program, very long paths, unreadable or huge files, binary files, password-protected PDFs.
 - **Non-goals:** batch/pattern renaming, editing file contents, moving or deleting files, network drives tuning, macOS/Linux packaging.
 - **Open decisions:** none that change the architecture; assumptions are in the spec.
+
+## Addendum 2026-12-05 (v0.2.0): slide view
+- **Request:** "use neophoto's simple slide ui ... with video, documents, and photo".
+- **Finding:** no repository named neophoto exists in the owner's GitHub account, in GitHub search for that owner, or in past conversations (searched 2026-12-05). The existing NeoClip family has no slide-style viewer to copy.
+- **Interpretation (assumption):** a simple slide-style viewer: one large item at a time, arrow-key/button navigation, a thumbnail filmstrip, and previews for photos, videos, and documents, with the same rename box underneath. If the owner supplies the real neophoto UI (link or screenshots), match it in a follow-up.
+- **Constraints added:** video preview uses OpenCV (bundled FFmpeg); documents use only the Python standard library plus PyMuPDF; the exe grows noticeably. Video preview is silent (see spec).
+- **Non-goals added:** audio playback, video editing, rendering Office pages as images (text is extracted instead), cloud galleries.
