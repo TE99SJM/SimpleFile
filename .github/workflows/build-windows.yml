@@ -1,0 +1,40 @@
+name: Build SimpleFile for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [desktop/v0.1.0]
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-desktop.txt pytest pyinstaller
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Build single-file Windows executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onefile --name SimpleFile `
+            --collect-submodules pymupdf `
+            desktop/launcher.py
+          if (!(Test-Path dist/SimpleFile.exe)) { throw 'EXE missing' }
+      - name: Self-test the built EXE
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'simplefile-selftest.txt'
+          $p = Start-Process -FilePath dist/SimpleFile.exe -ArgumentList '--selftest', $report -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report } else { Write-Host 'No self-test report was written' }
+          if ($p.ExitCode -ne 0) { throw "Self-test failed with exit code $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleFile-Windows
+          path: dist/SimpleFile.exe
+          retention-days: 30
