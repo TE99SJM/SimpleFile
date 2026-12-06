@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 # action id -> (label shown in Settings, default key). An empty default means "no key until you choose one".
 ACTIONS: dict[str, tuple[str, str]] = {
     "previous": ("Previous file", "Left"),
@@ -44,14 +46,21 @@ _SHOWN = {"space": "Space", "Prior": "Page Up", "Next": "Page Down", "Return": "
           "Escape": "Esc"}
 
 
-def event_to_spec(keysym: str, state: int) -> str | None:
+def _alt_mask(windows: bool | None = None) -> int:
+    """Alt is 0x20000 on Windows. On Windows 0x8 is NumLock (usually on), so it must not count as Alt."""
+    if windows is None:
+        windows = sys.platform.startswith("win")
+    return 0x20000 if windows else 0x8
+
+
+def event_to_spec(keysym: str, state: int, windows: bool | None = None) -> str | None:
     """Turn a Tk key event into a spec such as 'Left', 'space' or 'Ctrl+z'. None for lone modifier keys."""
     if not keysym or keysym in _MODIFIER_KEYSYMS:
         return None
     parts = []
     if state & 0x4:
         parts.append("Ctrl")
-    if state & (0x8 | 0x20000):  # Alt is Mod1 on Linux and 0x20000 on Windows
+    if state & _alt_mask(windows):
         parts.append("Alt")
     if len(keysym) == 1 and keysym.isalpha():
         if state & 0x1 or keysym.isupper():

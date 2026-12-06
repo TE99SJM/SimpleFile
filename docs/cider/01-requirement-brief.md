@@ -34,3 +34,6 @@ The user opened Z:\Documents in the simple view and saw a blank card and "0 item
 
 ## Addendum 2026-12-06 (v0.6.0): assign what the arrows do
 User: "I want to designate what the arrows do, like delete, rename, and such." Each arrow key can be given a job from a list (previous, next, rename, open, delete, organize, send to chosen folder, nothing), as NeoPhoto does. Delete means moving into a Delete folder (never erasing); Undo must bring the file back.
+
+## Addendum 2026-12-06 (v0.6.1): arrow keys not connected to the buttons
+User: "now the arrow keys arent connected to the buttons." Found cause: on Windows Tk reports NumLock as modifier 0x8, which the key reader took for Alt, so every arrow press read as "Alt+Left" and matched nothing.

@@ -8,8 +8,8 @@ def test_event_to_spec_basic_keys():
     assert keys.event_to_spec("Z", 0x5) == "Ctrl+Shift+z"  # Ctrl+Shift+Z
     assert keys.event_to_spec("a", 0) == "a"
     assert keys.event_to_spec("A", 0x1) == "Shift+a"
-    assert keys.event_to_spec("F3", 0x20000) == "Alt+F3"  # Windows Alt flag
-    assert keys.event_to_spec("F3", 0x8) == "Alt+F3"  # Linux Alt flag
+    assert keys.event_to_spec("F3", 0x20000, windows=True) == "Alt+F3"  # Windows Alt flag
+    assert keys.event_to_spec("F3", 0x8, windows=False) == "Alt+F3"  # Linux Alt flag
     assert keys.event_to_spec("Shift_L", 0x1) is None  # lone modifier
 
 
@@ -56,3 +56,11 @@ def test_clear_key_and_new_actions_default_to_no_key():
     assert current["delete"] == "" and current["organize"] == "" and current["move"] == ""
     keys.clear_key(current, "Left")
     assert current["previous"] == "" and keys.action_for(current, "Left") is None
+
+
+def test_numlock_on_windows_is_not_alt():
+    # Windows reports NumLock as 0x8. With NumLock on (the usual case) the arrows must still be plain arrows.
+    for state in (0x0, 0x8, 0x8 | 0x2, 0x8 | 0x80):
+        assert keys.event_to_spec("Left", state, windows=True) == "Left"
+    assert keys.event_to_spec("Left", 0x20000 | 0x8, windows=True) == "Alt+Left"
+    assert keys.event_to_spec("Left", 0x4, windows=True) == "Ctrl+Left"

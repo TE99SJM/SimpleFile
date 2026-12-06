@@ -155,6 +155,11 @@ def run_selftest(report_path: str) -> int:
             check("custom key moves to the next file", app.selected != before)
             app.reset_keys()
             check("default keys restored", app.keys["next"] == "Right")
+            numlock = 0x8 if sys.platform.startswith("win") else 0x10  # NumLock is on at most Windows PCs
+            app.select_path(str(folder / "a notes.txt"))
+            before = app.selected
+            app._on_key(Ev("Right", numlock))
+            check("arrow keys still work with NumLock on", app.selected != before)
 
             # Arrow assignment: Delete, Organize and Send-to, each moves a file and Undo brings it back.
             app.apply_preset("neophoto")

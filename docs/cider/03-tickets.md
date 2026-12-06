@@ -58,3 +58,9 @@
 | T29 | Dynamic action tiles and send-to folder picker | done |
 | T30 | Settings tabs with arrow dropdowns and key table | done |
 | T31 | Tests (101), self-test checks B7, Windows build | done |
+
+## v0.6.1 arrow keys fix
+| ID | Ticket | Status |
+|---|---|---|
+| T32 | Read Alt per platform so NumLock is not Alt | done |
+| T33 | Unit test (102) and self-test check B8; Windows build | open |
