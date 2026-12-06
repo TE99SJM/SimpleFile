@@ -57,4 +57,4 @@
 | T28 | keys: delete, organize, move actions, arrow list, NeoPhoto preset | done |
 | T29 | Dynamic action tiles and send-to folder picker | done |
 | T30 | Settings tabs with arrow dropdowns and key table | done |
-| T31 | Tests (101), self-test checks B7, Windows build | open |
+| T31 | Tests (101), self-test checks B7, Windows build | done |

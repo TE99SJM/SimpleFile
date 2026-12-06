@@ -60,3 +60,13 @@ Evidence actually run:
 - Screenshot of the Settings window after remapping a key.
 
 Not verified: a real Windows click-through. The Alt-key flag differs between Windows and Linux; the code handles both and a unit test covers both values, but Alt combinations were not tried on real Windows.
+
+## v0.6.0 review (assignable arrows)
+
+Evidence actually run:
+- Local: 101 pytest passed, ruff clean, `--selftest` RESULT: OK (includes delete, organize and send with the arrow keys, each undone).
+- Windows CI run 47673164825 on desktop/v0.6.0: tests, PyInstaller build and exe `--selftest` passed.
+- Screenshots on Linux of the tiles after the NeoPhoto layout and of both Settings tabs.
+
+Not verified: a real Windows click-through (folder pickers, dropdown look, moves across network drives such as Z:). The v0.5.1 empty-folder fix shipped in this build; its CI result was not separately checked.
+Decision: Delete moves to a Delete folder (NeoPhoto behavior) instead of the Recycle Bin; the user can ask for the Recycle Bin instead.
