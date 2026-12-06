@@ -121,3 +121,46 @@ def test_list_folder_order_and_hidden(tmp_path):
 def test_human_size():
     assert human_size(512) == "512 B"
     assert human_size(2048) == "2.0 KB"
+
+
+def test_move_path_moves_into_new_folder_and_never_overwrites(tmp_path):
+    from app.core import move_path, unique_destination
+
+    src = tmp_path / "pic.jpg"
+    src.write_text("one")
+    new = move_path(str(src), str(tmp_path / "Delete"))
+    assert new == str(tmp_path / "Delete" / "pic.jpg") and not src.exists()
+    src.write_text("two")
+    again = move_path(str(src), str(tmp_path / "Delete"))  # same name already there
+    assert again == str(tmp_path / "Delete" / "pic (2).jpg")
+    assert (tmp_path / "Delete" / "pic.jpg").read_text() == "one"  # the first file was not touched
+    assert unique_destination(str(tmp_path / "Delete"), "pic.jpg").endswith("pic (3).jpg")
+
+
+def test_move_path_refuses_bad_moves(tmp_path):
+    import pytest
+
+    from app.core import RenameError, move_path
+
+    f = tmp_path / "a.txt"
+    f.write_text("x")
+    with pytest.raises(RenameError, match="already in that folder"):
+        move_path(str(f), str(tmp_path))
+    folder = tmp_path / "Outer"
+    (folder / "Inner").mkdir(parents=True)
+    with pytest.raises(RenameError, match="into itself"):
+        move_path(str(folder), str(folder / "Inner"))
+    with pytest.raises(RenameError, match="no longer|moved or deleted"):
+        move_path(str(tmp_path / "ghost.txt"), str(tmp_path / "X"))
+
+
+def test_history_undoes_a_move_into_another_folder(tmp_path):
+    from app.core import RenameHistory, move_path
+
+    f = tmp_path / "a.txt"
+    f.write_text("x")
+    hist = RenameHistory()
+    new = move_path(str(f), str(tmp_path / "Delete"))
+    hist.record(str(f), new)
+    now, before = hist.undo()
+    assert f.exists() and not (tmp_path / "Delete" / "a.txt").exists() and before == str(f)

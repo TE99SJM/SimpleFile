@@ -155,6 +155,33 @@ def run_selftest(report_path: str) -> int:
             check("custom key moves to the next file", app.selected != before)
             app.reset_keys()
             check("default keys restored", app.keys["next"] == "Right")
+
+            # Arrow assignment: Delete, Organize and Send-to, each moves a file and Undo brings it back.
+            app.apply_preset("neophoto")
+            check("neophoto layout assigns the arrows",
+                  [app.keys[a] for a in ("delete", "organize", "rename", "move")]
+                  == ["Left", "Up", "Down", "Right"])
+            target = folder / "b photo.png"
+            app.select_path(str(target))
+            app._on_key(Ev("Left"))
+            check("delete arrow moves the file into a Delete folder",
+                  not target.exists() and (folder / "Delete" / "b photo.png").is_file())
+            app.do_undo()
+            check("undo brings the deleted file back", target.exists())
+            app.select_path(str(target))
+            app._on_key(Ev("Up"))
+            check("organize arrow moves the file into an Organize folder",
+                  not target.exists() and (folder / "Organize" / "b photo.png").is_file())
+            app.do_undo()
+            keep = folder.parent / "chosen-keep"
+            app.set_destination(str(keep))
+            app.select_path(str(target))
+            app._on_key(Ev("Right"))
+            check("send arrow moves the file to the chosen folder",
+                  not target.exists() and (keep / "b photo.png").is_file())
+            app.do_undo()
+            check("undo brings the sent file back", target.exists() and not (keep / "b photo.png").exists())
+            app.reset_keys()
             app.set_slide_mode(False)
 
             # Rename each kind of file through the real UI path.

@@ -31,3 +31,6 @@ The user asked to customize the keys in Settings, as NeoPhoto does. Keys for pre
 
 ## Addendum 2026-12-06 (v0.5.1): empty folder showed nothing
 The user opened Z:\Documents in the simple view and saw a blank card and "0 item(s)". Cause (most likely, since the folder contents were not seen): the simple view lists only photos, videos and documents, not subfolders, so a folder that holds only subfolders or other file types looks empty. Fix: say why it is empty and offer the way forward.
+
+## Addendum 2026-12-06 (v0.6.0): assign what the arrows do
+User: "I want to designate what the arrows do, like delete, rename, and such." Each arrow key can be given a job from a list (previous, next, rename, open, delete, organize, send to chosen folder, nothing), as NeoPhoto does. Delete means moving into a Delete folder (never erasing); Undo must bring the file back.

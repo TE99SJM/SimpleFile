@@ -21,6 +21,7 @@ from .core import (
     format_time,
     human_size,
     list_folder,
+    move_path,
     rename_path,
 )
 from .preview import Preview, build_preview, file_details, make_thumbnail, media_kind
@@ -46,6 +47,17 @@ def show_in_file_manager(path: str) -> None:
         subprocess.Popen(["open", "-R", path])
     else:
         subprocess.Popen(["xdg-open", os.path.dirname(path)])
+
+# symbol, short name, symbol colour, tile colour for each action tile
+TILE_STYLE = {
+    "previous": ("<", "Previous", theme.BLUE, theme.TILE_BLUE),
+    "next": (">", "Next", theme.GREEN, theme.TILE_GREEN),
+    "rename": ("\u270e", "Rename", theme.BLUE, theme.TILE_BLUE),
+    "open": ("[]", "Open", theme.SOFT, "#27324a"),
+    "delete": ("X", "Delete", theme.RED, theme.TILE_RED),
+    "organize": ("+", "Organize", theme.ORANGE, theme.TILE_ORANGE),
+    "move": (">", "Send to folder", theme.GREEN, theme.TILE_GREEN),
+}
 
 
 class SimpleFileApp:
@@ -84,6 +96,10 @@ class SimpleFileApp:
         self._recording: str | None = None
         self.show_strip = tk.BooleanVar(value=bool(self.settings.get("show_strip", False)))
         self.folder_name = tk.StringVar(value="Choose a folder")
+        self.dest_name = tk.StringVar(value="Not chosen")
+        self._tile_sig: tuple = ()
+        self._arrow_boxes: dict[str, ttk.Combobox] = {}
+        self._action_names: dict[str, str] = {}
         self._dialog: tk.Toplevel | None = None
         self._dialog_msg: tk.Label | None = None
         self.show_hidden = tk.BooleanVar(value=bool(self.settings.get("show_hidden", False)))
@@ -166,10 +182,6 @@ class SimpleFileApp:
                                background=theme.BG, font=("Segoe UI", 9))
         # NeoPhoto-style action tiles (shown only in slide view)
         self.actions = tk.Frame(right, background=theme.BG)
-        self._action_tile("previous", "<", "Previous", theme.BLUE, theme.TILE_BLUE, lambda: self.step(-1))
-        self._action_tile("rename", "\u270e", "Rename", theme.ORANGE, theme.TILE_ORANGE, self.open_rename_dialog)
-        self._action_tile("open", "[]", "Open", theme.RED, theme.TILE_RED, self.open_selected)
-        self._action_tile("next", ">", "Next", theme.GREEN, theme.TILE_GREEN, lambda: self.step(1))
         self.info_label = ttk.Label(right, text="Select a file to see a preview.", wraplength=520, justify="left")
         self.info_label.pack(fill="x", pady=(0, 4))
         self.pager = ttk.Frame(right)
@@ -179,6 +191,7 @@ class SimpleFileApp:
         self.page_label.pack(side="left", padx=8)
         self.next_btn = ttk.Button(self.pager, text="Next page >", command=lambda: self.change_page(1))
         self.next_btn.pack(side="left")
+        self._rebuild_tiles()
         self.stage = tk.Frame(right, background=theme.CARD, highlightthickness=1,
                               highlightbackground=theme.CARD_BORDER, highlightcolor=theme.CARD_BORDER)
         self.stage.pack(fill="both", expand=True)
@@ -257,20 +270,28 @@ class SimpleFileApp:
         self.undo_top.pack(side="right", padx=(0, 8))
 
         self.folder_strip = tk.Frame(self.root, background=theme.PANEL, highlightthickness=1,
-                                     highlightbackground=theme.BORDER, cursor="hand2")
-        mark = tk.Label(self.folder_strip, text="\u25a3", foreground=theme.BLUE, background="#202e53",
-                        width=3, font=("Segoe UI", 14))
+                                     highlightbackground=theme.BORDER)
+        self._picker(self.folder_strip, "\u25a3", theme.BLUE, "#202e53", "WORKING FOLDER",
+                     self.folder_name, self.choose_folder)
+        tk.Frame(self.folder_strip, background=theme.BORDER, width=1).pack(side="left", fill="y", pady=6)
+        self._picker(self.folder_strip, "\u2713", theme.GREEN, theme.TILE_GREEN, "SEND-TO FOLDER",
+                     self.dest_name, self.choose_destination)
+
+    def _picker(self, parent, symbol: str, fg: str, tile: str, caption: str, var: tk.StringVar, command) -> None:
+        box = tk.Frame(parent, background=theme.PANEL, cursor="hand2")
+        box.pack(side="left", fill="x", expand=True)
+        mark = tk.Label(box, text=symbol, foreground=fg, background=tile, width=3, font=("Segoe UI", 14))
         mark.pack(side="left", padx=10, pady=8)
-        text = tk.Frame(self.folder_strip, background=theme.PANEL)
+        text = tk.Frame(box, background=theme.PANEL)
         text.pack(side="left", fill="x", expand=True)
-        tk.Label(text, text="WORKING FOLDER", foreground=theme.MUTED, background=theme.PANEL,
+        tk.Label(text, text=caption, foreground=theme.MUTED, background=theme.PANEL,
                  font=("Segoe UI", 8, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(text, textvariable=self.folder_name, foreground=theme.TEXT, background=theme.PANEL,
+        tk.Label(text, textvariable=var, foreground=theme.TEXT, background=theme.PANEL,
                  font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(self.folder_strip, text="\u2304", foreground=theme.MUTED, background=theme.PANEL,
+        tk.Label(box, text="\u2304", foreground=theme.MUTED, background=theme.PANEL,
                  font=("Segoe UI", 12)).pack(side="right", padx=12)
-        for w in (self.folder_strip, mark, text, *text.winfo_children(), *self.folder_strip.winfo_children()):
-            w.bind("<Button-1>", lambda e: self.choose_folder())
+        for w in (box, mark, text, *text.winfo_children(), *box.winfo_children()):
+            w.bind("<Button-1>", lambda e: command())
 
     def _build_rename_bar(self, parent: ttk.Frame) -> None:
         row = ttk.Frame(parent)
@@ -343,6 +364,7 @@ class SimpleFileApp:
         self.folder = folder
         self.path_var.set(folder)
         self.folder_name.set(os.path.basename(folder.rstrip("\\/")) or folder)
+        self._refresh_destination()
         self.root.title(f"SimpleFile - {folder}")
         self.settings.set("last_folder", folder)
         self.tree.delete(*self.tree.get_children())
@@ -683,6 +705,8 @@ class SimpleFileApp:
                 self.open_selected()
         elif action == "undo":
             self.do_undo()
+        elif action in ("delete", "organize", "move"):
+            self.send_selected(action)
         return "break"
 
     def set_key(self, action: str, spec: str) -> tuple[bool, str]:
@@ -697,13 +721,31 @@ class SimpleFileApp:
 
     def _keys_changed(self) -> None:
         self.settings.set("keys", dict(self.keys))
-        for action, label in self._tile_keys.items():
-            label.configure(text=keymap.spec_label(self.keys.get(action, "")))
+        self._rebuild_tiles()
         for action, button in getattr(self, "_key_buttons", {}).items():
             try:
                 button.configure(text=keymap.spec_label(self.keys.get(action, "")))
             except tk.TclError:
                 pass
+        for arrow, box in self._arrow_boxes.items():
+            try:
+                action = keymap.action_for(self.keys, arrow)
+                box.set(keymap.ACTIONS[action][0] if action in keymap.TILE_ACTIONS else "Nothing")
+            except tk.TclError:
+                pass
+
+    def apply_preset(self, name: str) -> None:
+        keymap.apply_preset(self.keys, name)
+        self._keys_changed()
+
+    def set_arrow(self, arrow: str, action: str | None) -> tuple[bool, str]:
+        """Make `arrow` (Left/Up/Down/Right) do `action`, or nothing when action is None."""
+        if action is None:
+            keymap.clear_key(self.keys, arrow)
+            self._keys_changed()
+            return True, f"{arrow} now does nothing."
+        ok, message = self.set_key(action, arrow)
+        return ok, message
 
     def _start_recording(self, action: str) -> None:
         self._recording = action
@@ -824,15 +866,62 @@ class SimpleFileApp:
         if items[j] != self.selected:
             self.select_path(items[j])
 
-    def _action_tile(self, action: str, symbol: str, label: str, fg: str, tile: str, command) -> None:
+    def _action_command(self, action: str):
+        return {
+            "previous": lambda: self.step(-1),
+            "next": lambda: self.step(1),
+            "rename": self.open_rename_dialog,
+            "open": lambda: self.selected and self.open_selected(),
+            "delete": lambda: self.send_selected("delete"),
+            "organize": lambda: self.send_selected("organize"),
+            "move": lambda: self.send_selected("move"),
+        }[action]
+
+    def _tile_order(self) -> list[str]:
+        """Tiles for the actions that have a key: arrows first (Left, Up, Down, Right), then the rest."""
+        ordered = []
+        for arrow, _ in keymap.ARROWS:
+            action = keymap.action_for(self.keys, arrow)
+            if action in keymap.TILE_ACTIONS:
+                ordered.append(action)
+        for action in keymap.TILE_ACTIONS:
+            if action not in ordered and self.keys.get(action):
+                ordered.append(action)
+        return ordered
+
+    def _tile_label(self, action: str) -> str:
+        name = TILE_STYLE[action][1]
+        if action == "move" and self.destination:
+            short = os.path.basename(self.destination.rstrip("\\/")) or self.destination
+            name = "Send to " + (short if len(short) <= 16 else short[:15] + "...")
+        return name
+
+    def _rebuild_tiles(self) -> None:
+        order = self._tile_order()
+        sig = tuple((a, self.keys.get(a, ""), self._tile_label(a)) for a in order)
+        if sig == self._tile_sig:
+            return
+        self._tile_sig = sig
+        for child in self.actions.winfo_children():
+            child.destroy()
+        self._tile_keys = {}
+        for action in order:
+            self._action_tile(action)
+        if not order:
+            tk.Label(self.actions, text="No keys are set. Open Settings > Keys to choose what the arrows do.",
+                     foreground=theme.MUTED, background=theme.BG, font=("Segoe UI", 9)).pack(pady=8)
+
+    def _action_tile(self, action: str) -> None:
+        symbol, _name, fg, tile = TILE_STYLE[action]
+        command = self._action_command(action)
         box = tk.Frame(self.actions, background=theme.BUTTON, highlightthickness=1,
                        highlightbackground=theme.BUTTON_BORDER, cursor="hand2")
-        box.pack(side="left", expand=True, fill="x", padx=5)
+        box.pack(side="left", expand=True, fill="x", padx=4)
         sym = tk.Label(box, text=symbol, foreground=fg, background=tile, width=3, font=("Segoe UI", 14, "bold"))
         sym.pack(side="left", padx=8, pady=7)
         text = tk.Frame(box, background=theme.BUTTON)
         text.pack(side="left", pady=7, padx=(0, 10))
-        tk.Label(text, text=label, foreground=theme.TEXT, background=theme.BUTTON,
+        tk.Label(text, text=self._tile_label(action), foreground=theme.TEXT, background=theme.BUTTON,
                  font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
         hint = tk.Label(text, text=keymap.spec_label(self.keys.get(action, "")), foreground=theme.MUTED,
                         background=theme.BUTTON, font=("Segoe UI", 9), anchor="w")
@@ -854,6 +943,86 @@ class SimpleFileApp:
             w.bind("<Button-1>", lambda e, c=command: c())
             w.bind("<Enter>", enter)
             w.bind("<Leave>", leave)
+
+    # ------------------------------------------------- delete / organize / send-to
+    @property
+    def destination(self) -> str | None:
+        per_folder = self.settings.get("destinations", {})
+        if isinstance(per_folder, dict) and per_folder.get(self.folder):
+            return per_folder[self.folder]
+        return self.settings.get("destination") or None
+
+    def set_destination(self, path: str) -> None:
+        per_folder = self.settings.get("destinations", {})
+        if not isinstance(per_folder, dict):
+            per_folder = {}
+        per_folder[self.folder] = path
+        self.settings.set("destinations", per_folder)
+        self.settings.set("destination", path)
+        self._refresh_destination()
+
+    def _refresh_destination(self) -> None:
+        dest = self.destination
+        self.dest_name.set((os.path.basename(dest.rstrip("\\/")) or dest) if dest else "Not chosen")
+        self._rebuild_tiles()
+
+    def choose_destination(self) -> bool:
+        picked = filedialog.askdirectory(parent=self.root, initialdir=self.destination or self.folder or None,
+                                         title="Choose the folder to send files to", mustexist=False)
+        if not picked:
+            return False
+        self.set_destination(os.path.normpath(picked))
+        self.set_message(f'Files will be sent to "{self.dest_name.get()}".', GOOD)
+        return True
+
+    def _neighbor(self, path: str) -> str | None:
+        """The item to show after `path` goes away: the next one, or the one before it at the end."""
+        if self.slide_mode.get():
+            items = self._slide_items()
+        else:
+            items = [p for p in self.tree.get_children() if not os.path.isdir(p)]
+        if path not in items:
+            return None
+        i = items.index(path)
+        if i + 1 < len(items):
+            return items[i + 1]
+        return items[i - 1] if i > 0 else None
+
+    def send_selected(self, kind: str) -> bool:
+        """Move the selected file: 'delete' -> Delete folder, 'organize' -> Organize folder, 'move' -> send-to folder.
+
+        Nothing is ever erased. A name clash gets ' (2)'. The move can be undone."""
+        path = self.selected
+        if not path or os.path.isdir(path):
+            self.set_message("Pick a file first.", MUTED)
+            return False
+        if kind == "delete":
+            dest, done = os.path.join(self.folder, "Delete"), "Moved to the Delete folder"
+        elif kind == "organize":
+            dest, done = os.path.join(self.folder, "Organize"), "Moved to the Organize folder"
+        else:
+            dest = self.destination
+            if not dest:
+                if self.quiet or not self.choose_destination():
+                    self.report_error("Choose a send-to folder first (Settings, or the Send-to folder bar).")
+                    return False
+                dest = self.destination
+            done = f'Sent to "{os.path.basename(dest.rstrip(chr(92) + "/")) or dest}"'
+        nxt = self._neighbor(path)
+        try:
+            new_path = move_path(path, dest)
+        except RenameError as exc:
+            self.report_error(str(exc))
+            return False
+        self.history.record(path, new_path)
+        if path in self._thumbs:
+            self._thumbs.pop(path)
+        self.load_folder(self.folder)
+        if nxt and self.tree.exists(nxt):
+            self.select_path(nxt)
+        self.set_message(f'{done}: "{os.path.basename(new_path)}". Undo puts it back.', GOOD)
+        self._update_buttons()
+        return True
 
     def _update_nav(self) -> None:
         if not self.slide_mode.get():
@@ -1082,6 +1251,8 @@ class SimpleFileApp:
             self._dialog.destroy()
         self._dialog = None
         self._dialog_msg = None
+        self._arrow_boxes = {}
+        self._key_buttons = {}
 
     def _new_dialog(self, title: str, eyebrow: str, width: int = 460, top: int = 120) -> tk.Frame:
         self._close_dialog()
@@ -1144,39 +1315,95 @@ class SimpleFileApp:
         if self._dialog_open():
             self._dialog.lift()
             return
-        body = self._new_dialog("Settings", "PREFERENCES", width=460, top=20)
-        ttk.Button(body, text="Choose working folder...", command=lambda: (self._close_dialog(),
-                                                                         self.choose_folder())).pack(anchor="w")
+        body = self._new_dialog("Settings", "PREFERENCES", width=720, top=10)
+        tabs = ttk.Notebook(body)
+        tabs.pack(fill="both", expand=True)
+        general = tk.Frame(tabs, background=theme.PANEL, padx=16, pady=12)
+        keys_tab = tk.Frame(tabs, background=theme.PANEL, padx=16, pady=12)
+        tabs.add(general, text="General")
+        tabs.add(keys_tab, text="Keys")
+        self._build_general_tab(general)
+        self._build_keys_tab(keys_tab)
+        row = tk.Frame(body, background=theme.PANEL)
+        row.pack(fill="x", pady=(14, 0))
+        ttk.Button(row, text="Done", command=self._close_dialog).pack(side="right")
+        self._dialog.bind("<Key>", self._record_key)
+
+    def _build_general_tab(self, tab: tk.Frame) -> None:
+        line = tk.Frame(tab, background=theme.PANEL)
+        line.pack(fill="x")
+        ttk.Button(line, text="Choose working folder...", command=lambda: (self._close_dialog(),
+                                                                          self.choose_folder())).pack(side="left")
+        ttk.Button(line, text="Choose send-to folder...", command=self.choose_destination).pack(side="left", padx=8)
         for text, var, cmd in (
             ("Only show photos, videos and documents", self.media_only, self._on_filter_change),
             ("Show a thumbnail strip", self.show_strip, self._on_strip_toggle),
             ("Go to the next file after renaming", self.next_after, self._save_prefs),
             ("Show hidden files", self.show_hidden, self.refresh),
         ):
-            ttk.Checkbutton(body, text=text, variable=var, command=cmd, style="Dialog.TCheckbutton").pack(anchor="w", pady=(10, 0))
-        tk.Label(body, text="Keyboard shortcuts", foreground=theme.TEXT, background=theme.PANEL,
-                 font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(18, 2))
-        tk.Label(body, text="Click a key, then press the one you want.", foreground=theme.MUTED,
-                 background=theme.PANEL, font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 6))
-        self._key_buttons = {}
-        for action, (label, _default) in keymap.ACTIONS.items():
-            line = tk.Frame(body, background=theme.PANEL)
-            line.pack(fill="x", pady=2)
-            tk.Label(line, text=label, foreground=theme.SOFT, background=theme.PANEL,
+            ttk.Checkbutton(tab, text=text, variable=var, command=cmd, style="Dialog.TCheckbutton").pack(
+                anchor="w", pady=(10, 0))
+        tk.Label(tab, justify="left", wraplength=640, foreground=theme.MUTED, background=theme.PANEL,
+                 font=("Segoe UI", 9),
+                 text="Delete never erases anything. It moves the file into a folder named Delete inside the "
+                      "working folder, and Organize does the same with a folder named Organize. Send to chosen "
+                      "folder moves it to the send-to folder. If a name is already taken the file becomes "
+                      "'name (2)'. Undo puts the last file back. Empty the Delete folder yourself when you are sure."
+                 ).pack(anchor="w", pady=(18, 0))
+
+    def _build_keys_tab(self, tab: tk.Frame) -> None:
+        tk.Label(tab, text="What each arrow does", foreground=theme.TEXT, background=theme.PANEL,
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        names = {keymap.ACTIONS[a][0]: a for a in keymap.TILE_ACTIONS}
+        self._arrow_boxes = {}
+        for arrow, caption in keymap.ARROWS:
+            line = tk.Frame(tab, background=theme.PANEL)
+            line.pack(fill="x", pady=3)
+            tk.Label(line, text=caption, width=12, anchor="w", foreground=theme.SOFT, background=theme.PANEL,
                      font=("Segoe UI", 10)).pack(side="left")
-            button = ttk.Button(line, text=keymap.spec_label(self.keys.get(action, "")), width=14,
+            box = ttk.Combobox(line, state="readonly", values=["Nothing", *names], width=34)
+            box.pack(side="left")
+            current = keymap.action_for(self.keys, arrow)
+            box.set(keymap.ACTIONS[current][0] if current in keymap.TILE_ACTIONS else "Nothing")
+            box.bind("<<ComboboxSelected>>",
+                     lambda e, a=arrow, b=box: self._arrow_picked(a, names.get(b.get())))
+            self._arrow_boxes[arrow] = box
+        presets = tk.Frame(tab, background=theme.PANEL)
+        presets.pack(fill="x", pady=(8, 0))
+        ttk.Button(presets, text="NeoPhoto layout", command=lambda: self._preset_clicked("neophoto")).pack(side="left")
+        ttk.Button(presets, text="Restore default keys", command=self._defaults_clicked).pack(side="left", padx=8)
+        tk.Label(tab, text="NeoPhoto layout: Left deletes, Up organizes, Down renames, Right sends to the chosen "
+                           "folder. Page Up / Page Down always go to the previous / next file.",
+                 justify="left", wraplength=640, foreground=theme.MUTED, background=theme.PANEL,
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 0))
+        tk.Label(tab, text="All shortcuts (click one, then press the key you want)", foreground=theme.TEXT,
+                 background=theme.PANEL, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(14, 4))
+        grid = tk.Frame(tab, background=theme.PANEL)
+        grid.pack(fill="x")
+        self._key_buttons = {}
+        for i, (action, (label, _default)) in enumerate(keymap.ACTIONS.items()):
+            col, row = divmod(i, 5)
+            tk.Label(grid, text=label, anchor="w", foreground=theme.SOFT, background=theme.PANEL,
+                     font=("Segoe UI", 9)).grid(row=row, column=col * 2, sticky="w", pady=2, padx=(0 if not col else 18, 8))
+            button = ttk.Button(grid, text=keymap.spec_label(self.keys.get(action, "")), width=11,
                                 command=lambda a=action: self._start_recording(a))
-            button.pack(side="right")
+            button.grid(row=row, column=col * 2 + 1, sticky="e", pady=2)
             self._key_buttons[action] = button
-        self._key_note = tk.Label(body, text="", anchor="w", justify="left", wraplength=410,
+        self._key_note = tk.Label(tab, text="", anchor="w", justify="left", wraplength=640,
                                   foreground=theme.MUTED, background=theme.PANEL, font=("Segoe UI", 9))
-        self._key_note.pack(fill="x", pady=(6, 0))
-        ttk.Button(body, text="Restore default keys", command=lambda: (self.reset_keys(),
-                   self._key_note.configure(text="Default keys restored.", foreground=GOOD))).pack(anchor="w", pady=(8, 0))
-        self._dialog.bind("<Key>", self._record_key)
-        row = tk.Frame(body, background=theme.PANEL)
-        row.pack(fill="x", pady=(16, 0))
-        ttk.Button(row, text="Done", command=self._close_dialog).pack(side="right")
+        self._key_note.pack(fill="x", pady=(8, 0))
+
+    def _arrow_picked(self, arrow: str, action: str | None) -> None:
+        ok, message = self.set_arrow(arrow, action)
+        self._key_note.configure(text=message, foreground=GOOD if ok else BAD)
+
+    def _preset_clicked(self, name: str) -> None:
+        self.apply_preset(name)
+        self._key_note.configure(text="NeoPhoto layout applied.", foreground=GOOD)
+
+    def _defaults_clicked(self) -> None:
+        self.reset_keys()
+        self._key_note.configure(text="Default keys restored.", foreground=GOOD)
 
     def close(self) -> None:
         self._stop_video()

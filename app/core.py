@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 from dataclasses import dataclass
 from datetime import datetime
@@ -108,8 +109,47 @@ def rename_path(old_path: str, new_name: str) -> str:
     return check.new_path
 
 
+def unique_destination(dest_dir: str, name: str) -> str:
+    """A path in `dest_dir` for `name` that does not exist yet: 'name', then 'name (2)', 'name (3)', ..."""
+    stem, ext = os.path.splitext(name)
+    candidate = os.path.join(dest_dir, name)
+    n = 2
+    while os.path.lexists(candidate):
+        candidate = os.path.join(dest_dir, f"{stem} ({n}){ext}")
+        n += 1
+    return candidate
+
+
+def move_path(path: str, dest_dir: str) -> str:
+    """Move a file or folder into `dest_dir` (made if missing). Never overwrites: a clash gets ' (2)'.
+
+    Returns the new full path. Raises RenameError with a plain-language message."""
+    path = os.path.abspath(path)
+    dest_dir = os.path.abspath(dest_dir)
+    if not os.path.lexists(path):
+        raise RenameError("The file was moved or deleted before it could be moved.")
+    if os.path.dirname(path) == dest_dir:
+        raise RenameError("That file is already in that folder.")
+    if os.path.isdir(path) and (dest_dir + os.sep).startswith(path + os.sep):
+        raise RenameError("A folder cannot be moved into itself.")
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        target = unique_destination(dest_dir, os.path.basename(path))
+        if len(target) > MAX_PATH_LENGTH and os.name == "nt":
+            raise RenameError("The destination path would be too long for Windows.")
+        shutil.move(path, target)
+    except RenameError:
+        raise
+    except PermissionError:
+        raise RenameError("Windows would not allow the move. The file may be open in another program, "
+                          "or you may not have permission.") from None
+    except OSError as exc:
+        raise RenameError(f"The move failed: {exc.strerror or exc}") from None
+    return target
+
+
 class RenameHistory:
-    """Remembers renames made in this session so they can be undone, newest first."""
+    """Remembers renames and moves made in this session so they can be undone, newest first."""
 
     def __init__(self) -> None:
         self._stack: list[tuple[str, str]] = []
@@ -134,7 +174,7 @@ class RenameHistory:
         if os.path.lexists(old_path) and not _same_file(old_path, new_path):
             raise RenameError("Something already uses the original name, so the undo was skipped.")
         try:
-            os.rename(new_path, old_path)
+            shutil.move(new_path, old_path)  # works across folders and drives, unlike os.rename
         except OSError as exc:
             raise RenameError(f"Undo failed: {exc.strerror or exc}") from None
         self._stack.pop()

@@ -40,3 +40,19 @@ def test_load_keys_ignores_bad_saved_values():
     loaded = keys.load_keys({"next": "d", "bogus": "x", "undo": 5})
     assert loaded["next"] == "d" and "bogus" not in loaded and loaded["undo"] == keys.DEFAULTS["undo"]
     assert keys.load_keys(None) == keys.DEFAULTS
+
+
+def test_neophoto_preset_moves_the_arrows():
+    current = dict(keys.DEFAULTS)
+    keys.apply_preset(current, "neophoto")
+    assert keys.action_for(current, "Left") == "delete" and keys.action_for(current, "Up") == "organize"
+    assert keys.action_for(current, "Down") == "rename" and keys.action_for(current, "Right") == "move"
+    assert current["previous"] == "" and current["next"] == "" and current["open"] == ""
+    assert current["play"] == "space" and current["undo"] == "Ctrl+z"  # other keys are untouched
+
+
+def test_clear_key_and_new_actions_default_to_no_key():
+    current = dict(keys.DEFAULTS)
+    assert current["delete"] == "" and current["organize"] == "" and current["move"] == ""
+    keys.clear_key(current, "Left")
+    assert current["previous"] == "" and keys.action_for(current, "Left") is None

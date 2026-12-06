@@ -1,21 +1,35 @@
-"""Customizable keyboard shortcuts: defaults, key-name handling, and conflict rules."""
+"""Customizable keyboard shortcuts: actions, defaults, key-name handling, and conflict rules."""
 
 from __future__ import annotations
 
-# action id -> (label shown in Settings, default key)
+# action id -> (label shown in Settings, default key). An empty default means "no key until you choose one".
 ACTIONS: dict[str, tuple[str, str]] = {
     "previous": ("Previous file", "Left"),
     "next": ("Next file", "Right"),
     "rename": ("Rename", "Down"),
     "open": ("Open in default app", "Up"),
+    "delete": ("Delete (to Delete folder)", ""),
+    "organize": ("Organize (to Organize folder)", ""),
+    "move": ("Send to chosen folder", ""),
     "play": ("Play / pause video", "space"),
-    "undo": ("Undo last rename", "Ctrl+z"),
+    "undo": ("Undo last rename or move", "Ctrl+z"),
     "list": ("Switch list / simple view", "Ctrl+m"),
 }
 
+# Actions that get a tile under the preview, and the arrow keys that Settings lets you assign.
+TILE_ACTIONS = ("previous", "next", "rename", "open", "delete", "organize", "move")
+ARROWS = (("Left", "Left arrow"), ("Up", "Up arrow"), ("Down", "Down arrow"), ("Right", "Right arrow"))
+
 DEFAULTS: dict[str, str] = {a: d for a, (_, d) in ACTIONS.items()}
 
-# Keys the app already uses for something else, or that a dialog needs.
+# One-click layouts. NeoPhoto: left deletes, up organizes, down renames, right sends to the chosen folder.
+PRESETS: dict[str, dict[str, str]] = {
+    "neophoto": {"delete": "Left", "organize": "Up", "rename": "Down", "move": "Right",
+                 "previous": "", "next": "", "open": ""},
+}
+
+# Keys the app already uses for something else, or that a dialog needs. (Page Up/Down and Alt+Left/Right
+# always go to the previous / next file, so you can still browse when the arrows are doing other jobs.)
 RESERVED = {
     "Escape", "Return", "KP_Enter", "Tab", "BackSpace", "F2", "F5", "Prior", "Next", "Alt+Left", "Alt+Right",
     "Alt+Up", "Ctrl+o", "Ctrl+l",
@@ -81,6 +95,21 @@ def assign(keys: dict[str, str], action: str, spec: str) -> tuple[bool, str]:
             note = f" It was used by \"{ACTIONS[other][0]}\", which now has no key."
     keys[action] = spec
     return True, f"{ACTIONS[action][0]} is now {spec_label(spec)}.{note}"
+
+
+def clear_key(keys: dict[str, str], spec: str) -> None:
+    """Make `spec` do nothing."""
+    for action, current in keys.items():
+        if current == spec:
+            keys[action] = ""
+
+
+def apply_preset(keys: dict[str, str], name: str) -> None:
+    for action, spec in PRESETS[name].items():
+        if spec:
+            clear_key(keys, spec)
+    for action, spec in PRESETS[name].items():
+        keys[action] = spec
 
 
 def action_for(keys: dict[str, str], spec: str | None) -> str | None:

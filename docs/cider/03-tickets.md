@@ -48,4 +48,13 @@
 | T23 | Empty-state card with explanation and buttons | done |
 | T24 | Auto-select first item after opening a folder in the simple view | done |
 | T25 | Stop a queued selection event from hiding the message | done |
-| T26 | Tests (91), self-test, Windows build | open |
+| T26 | Tests (91), self-test, Windows build | done (built in the v0.6.0 branch) |
+
+## v0.6.0 assignable arrows
+| ID | Ticket | Status |
+|---|---|---|
+| T27 | core: move_path, unique_destination, cross-folder undo | done |
+| T28 | keys: delete, organize, move actions, arrow list, NeoPhoto preset | done |
+| T29 | Dynamic action tiles and send-to folder picker | done |
+| T30 | Settings tabs with arrow dropdowns and key table | done |
+| T31 | Tests (101), self-test checks B7, Windows build | open |

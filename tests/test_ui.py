@@ -302,3 +302,75 @@ def test_filter_hides_other_files_and_one_click_shows_them(media_app):
     assert "Show all file types" in _button_texts(app)
     app._show_all_types()
     assert app.selected == str(other / "data.bin") and not app.empty_frame.winfo_manager()
+
+
+def _arrows(app, **assign):
+    for arrow, action in assign.items():
+        app.set_arrow(arrow, action)
+
+
+def test_delete_arrow_moves_file_to_delete_folder_and_undo_restores_it(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    _arrows(app, Left="delete")
+    assert app.keys["delete"] == "Left" and app.keys["previous"] == ""
+    first = app.folder_path / "a photo.png"
+    assert app.selected == str(first)
+    assert app._on_key(_Ev("Left")) == "break"
+    assert not first.exists() and (app.folder_path / "Delete" / "a photo.png").exists()
+    assert app.selected == str(app.folder_path / "b clip.avi")  # moved on to the next file
+    assert app.undo_top.instate(["!disabled"])
+    assert app.do_undo()
+    assert first.exists() and not (app.folder_path / "Delete" / "a photo.png").exists()
+
+
+def test_organize_and_send_to_chosen_folder(media_app, tmp_path):
+    app = media_app
+    app.set_slide_mode(True)
+    _arrows(app, Up="organize", Right="move")
+    assert app.send_selected("organize")
+    assert (app.folder_path / "Organize" / "a photo.png").exists()
+    dest = tmp_path / "Keep"
+    app.set_destination(str(dest))
+    assert app.dest_name.get() == "Keep"
+    assert app.selected == str(app.folder_path / "b clip.avi")
+    assert app._on_key(_Ev("Right")) == "break"
+    assert (dest / "b clip.avi").exists()
+    # the destination is remembered for this working folder and the tile names it
+    assert "Keep" in app._tile_label("move")
+
+
+def test_send_to_without_a_destination_reports_instead_of_moving(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    before = sorted(p.name for p in app.folder_path.iterdir())
+    assert not app.send_selected("move")  # quiet test mode never opens a dialog
+    assert sorted(p.name for p in app.folder_path.iterdir()) == before
+
+
+def test_neophoto_layout_changes_tiles_and_keeps_page_keys(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    app.apply_preset("neophoto")
+    assert app._tile_order() == ["delete", "organize", "rename", "move"]
+    assert set(app._tile_keys) == {"delete", "organize", "rename", "move"}
+    assert app._on_key(_Ev("Right")) == "break"  # now "send to", but no destination yet, so nothing moves
+    assert (app.folder_path / "a photo.png").exists()
+    app.reset_keys()
+    assert app._tile_order() == ["previous", "next", "rename", "open"] or app._tile_order()[0] == "previous"
+
+
+def test_arrow_dropdown_in_settings_updates_keys(media_app):
+    app = media_app
+    app.open_settings()
+    box = app._arrow_boxes["Left"]
+    assert box.get() == "Previous file"
+    box.set("Delete (to Delete folder)")
+    box.event_generate("<<ComboboxSelected>>")
+    app.root.update()
+    assert app.keys["delete"] == "Left" and app.keys["previous"] == ""
+    app._arrow_boxes["Up"].set("Nothing")
+    app._arrow_boxes["Up"].event_generate("<<ComboboxSelected>>")
+    app.root.update()
+    assert app.keys["open"] == ""
+    app._close_dialog()

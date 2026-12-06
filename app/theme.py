@@ -56,6 +56,17 @@ def apply_theme(root) -> ttk.Style:
     style.map("TCheckbutton", background=[("active", BG)], indicatorbackground=[("selected", ACCENT)])
     style.configure("Dialog.TCheckbutton", background=PANEL, foreground=SOFT, indicatorbackground=FIELD)
     style.map("Dialog.TCheckbutton", background=[("active", PANEL)], indicatorbackground=[("selected", ACCENT)])
+    style.configure("TNotebook", background=PANEL, bordercolor=BORDER, tabmargins=(0, 0, 0, 0))
+    style.configure("TNotebook.Tab", background=BUTTON, foreground=SOFT, padding=(16, 6), bordercolor=BORDER)
+    style.map("TNotebook.Tab", background=[("selected", ACCENT), ("active", BUTTON_HOVER)],
+              foreground=[("selected", "white")])
+    style.configure("TCombobox", fieldbackground=FIELD, background=BUTTON, foreground=TEXT, arrowcolor=SOFT,
+                    bordercolor=BUTTON_BORDER, padding=5)
+    style.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)],
+              selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", TEXT)])
+    root.option_add("*TCombobox*Listbox.background", FIELD)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
     style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, bordercolor=BUTTON_BORDER,
                     padding=6)
     style.map("TEntry", bordercolor=[("focus", ACCENT)])
