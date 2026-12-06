@@ -28,3 +28,6 @@ The user asked for the completely simplified NeoPhoto UI, not just its colors. T
 
 ## Addendum 2026-12-06 (v0.5.0): customizable keys
 The user asked to customize the keys in Settings, as NeoPhoto does. Keys for previous, next, rename, open, play/pause, undo and list/simple view can be changed in Settings; the choice is saved and shown on the action tiles.
+
+## Addendum 2026-12-06 (v0.5.1): empty folder showed nothing
+The user opened Z:\Documents in the simple view and saw a blank card and "0 item(s)". Cause (most likely, since the folder contents were not seen): the simple view lists only photos, videos and documents, not subfolders, so a folder that holds only subfolders or other file types looks empty. Fix: say why it is empty and offer the way forward.

@@ -41,3 +41,11 @@
 | T20 | Single key dispatcher in the window; tiles show the current keys | done |
 | T21 | Settings window: click-to-record rows and Restore default keys | done |
 | T22 | Tests (89) and self-test; Windows build | done |
+
+## v0.5.1 empty folder fix
+| ID | Ticket | Status |
+|---|---|---|
+| T23 | Empty-state card with explanation and buttons | done |
+| T24 | Auto-select first item after opening a folder in the simple view | done |
+| T25 | Stop a queued selection event from hiding the message | done |
+| T26 | Tests (91), self-test, Windows build | open |

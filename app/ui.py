@@ -216,6 +216,15 @@ class SimpleFileApp:
         self.text_widget.pack(side="left", fill="both", expand=True)
         self.note_label = tk.Label(self.stage, justify="center", foreground=MUTED, background=theme.CARD,
                                    wraplength=460)
+        self.empty_frame = tk.Frame(self.stage, background=theme.CARD)
+        self.empty_title = tk.Label(self.empty_frame, text="", background=theme.CARD, foreground=theme.TEXT,
+                                    font=("Segoe UI", 14, "bold"), wraplength=620, justify="center")
+        self.empty_title.pack(pady=(0, 6))
+        self.empty_detail = tk.Label(self.empty_frame, text="", background=theme.CARD, foreground=theme.MUTED,
+                                     font=("Segoe UI", 10), wraplength=620, justify="center")
+        self.empty_detail.pack(pady=(0, 14))
+        self.empty_buttons = tk.Frame(self.empty_frame, background=theme.CARD)
+        self.empty_buttons.pack()
         self.stage.bind("<Configure>", self._on_stage_resize)
 
         for seq in ("<F2>", "<Control-l>"):
@@ -243,6 +252,7 @@ class SimpleFileApp:
         ttk.Button(self.simple_top, text="Settings", command=self.open_settings).pack(side="right")
         ttk.Button(self.simple_top, text="List view", command=lambda: self.set_slide_mode(False)).pack(
             side="right", padx=(0, 8))
+        ttk.Button(self.simple_top, text="Up a folder", command=self.go_up).pack(side="right", padx=(0, 8))
         self.undo_top = ttk.Button(self.simple_top, text="Undo", command=self.do_undo, state="disabled")
         self.undo_top.pack(side="right", padx=(0, 8))
 
@@ -350,6 +360,12 @@ class SimpleFileApp:
             self.set_message("This folder is empty.", MUTED)
         else:
             self.set_message(f"{len(entries)} item(s). Click a file to preview it.", MUTED)
+        if self.slide_mode.get():
+            if not self.selected:
+                items = self._slide_items()
+                if items:
+                    self.select_path(items[0])
+            self._update_nav()
         return True
 
     # --------------------------------------------------------------- selection
@@ -373,6 +389,7 @@ class SimpleFileApp:
         if not self.selected:
             self._clear_preview("Select a file to see a preview.")
             self.new_name.set("")
+            self._update_nav()  # a cleared preview must not hide the empty-folder message
             return
         name = os.path.basename(self.selected)
         self.new_name.set(name)
@@ -428,7 +445,7 @@ class SimpleFileApp:
         self._show_preview(self.preview)
 
     def _hide_stage_children(self) -> None:
-        for widget in (self.image_label, self.text_frame, self.note_label):
+        for widget in (self.image_label, self.text_frame, self.note_label, self.empty_frame):
             widget.place_forget()
         self.pager.pack_forget()
         self.vbar.pack_forget()
@@ -713,6 +730,57 @@ class SimpleFileApp:
         self._key_note.configure(text=message, foreground=GOOD if ok else BAD)
         return "break"
 
+    def _refresh_empty_state(self, items: list[str]) -> None:
+        """Explain an empty simple view instead of showing a blank card, and offer ways forward."""
+        if items:
+            self.empty_frame.place_forget()
+            return
+        children = list(self.tree.get_children())
+        folders = [c for c in children if os.path.isdir(c)]
+        others = [c for c in children if not os.path.isdir(c)]
+        for child in self.empty_buttons.winfo_children():
+            child.destroy()
+        name = self.folder_name.get()
+        if folders and not others:
+            title = f"No files in {name}, only folders"
+            detail = "Pick a folder below to open it."
+        elif others and self.media_only.get():
+            title = f"No photos, videos or documents in {name}"
+            detail = f"{len(others)} other file(s) are hidden by the file-type filter."
+        elif children:
+            title = f"Nothing to show in {name}"
+            detail = "Pick a folder below to open it."
+        else:
+            title = f"{name} is empty"
+            detail = "There are no files here. Try another folder."
+        if folders and (others or not self.media_only.get()):
+            detail += f"  There are also {len(folders)} folder(s) here."
+        self.empty_title.configure(text=title)
+        self.empty_detail.configure(text=detail)
+        buttons = []
+        if others and self.media_only.get():
+            buttons.append(("Show all file types", self._show_all_types))
+        for folder in folders[:12]:
+            buttons.append((os.path.basename(folder), lambda f=folder: self.load_folder(f)))
+        buttons.append(("Up a folder", self.go_up))
+        buttons.append(("Choose another folder...", self.choose_folder))
+        for i, (text, command) in enumerate(buttons):
+            ttk.Button(self.empty_buttons, text=text, command=command).grid(
+                row=i // 3, column=i % 3, padx=4, pady=4, sticky="ew")
+        if len(folders) > 12:
+            tk.Label(self.empty_buttons, text=f"{len(folders) - 12} more folder(s): use Choose another folder.",
+                     background=theme.CARD, foreground=theme.MUTED, font=("Segoe UI", 9)).grid(
+                row=(len(buttons) // 3) + 1, column=0, columnspan=3, pady=(6, 0))
+        self.empty_frame.place(relx=0.5, rely=0.5, anchor="center")
+
+    def _show_all_types(self) -> None:
+        self.media_only.set(False)
+        self._on_filter_change()
+        items = self._slide_items()
+        if items and not self.selected:
+            self.select_path(items[0])
+        self._update_nav()
+
     def _main_anchor(self):
         """Widget that the header/info rows are packed in front of (the pager when it is showing)."""
         return self.pager if self.pager.winfo_manager() else self.stage
@@ -795,6 +863,7 @@ class SimpleFileApp:
             self.counter.configure(text=f"{items.index(self.selected) + 1} of {len(items)}")
         else:
             self.counter.configure(text=f"{len(items)} item(s)")
+        self._refresh_empty_state(items)
         if not self.selected:
             self.file_label.configure(text="")
         elif self.preview and self.preview.info:

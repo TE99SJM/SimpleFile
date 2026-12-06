@@ -132,6 +132,17 @@ def run_selftest(report_path: str) -> int:
             check("undo after rename window", (folder / "a notes.txt").exists())
             app.set_slide_mode(False)
 
+            # A folder with only subfolders explains itself and offers them.
+            only = folder.parent / "only-folders"
+            (only / "Inner").mkdir(parents=True, exist_ok=True)
+            app.set_slide_mode(True)
+            app.load_folder(str(only))
+            root.update()
+            check("empty simple view explains itself", app.empty_frame.winfo_manager() == "place"
+                  and "only folders" in app.empty_title.cget("text"), app.empty_title.cget("text"))
+            app.set_slide_mode(False)
+            app.load_folder(str(folder))
+
             # Custom keys: remap Next to D, use it, then restore.
             app.set_slide_mode(True)
             app.select_path(str(folder / "a notes.txt"))

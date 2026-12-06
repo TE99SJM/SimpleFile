@@ -2,7 +2,7 @@
 
 A small Windows app for opening files and renaming them while you look at a preview. Pick a folder, click any file, see what is inside it, type a better name, press Enter.
 
-**v0.5.0 prototype.** Built as a single `SimpleFile.exe` (no Python needed on the PC). The structure follows [NeoClip Desktop](https://github.com/TE99SJM/Neoclip-exe): a `desktop/v0.1.0` branch with a Windows build workflow.
+**v0.5.1 prototype.** Built as a single `SimpleFile.exe` (no Python needed on the PC). The structure follows [NeoClip Desktop](https://github.com/TE99SJM/Neoclip-exe): a `desktop/v0.1.0` branch with a Windows build workflow.
 
 ## What it does
 
@@ -29,7 +29,7 @@ You can also pass a folder or file path to the program, for example `SimpleFile.
 ## Windows build
 
 1. Open [Actions](https://github.com/TE99SJM/SimpleFile/actions/workflows/build-windows.yml).
-2. Open the latest successful run of **Build SimpleFile for Windows** on `desktop/v0.5.0` (or run it with **Run workflow**).
+2. Open the latest successful run of **Build SimpleFile for Windows** on `desktop/v0.5.1` (or run it with **Run workflow**).
 3. Download the **SimpleFile-Windows** artifact and unzip it.
 4. Run **SimpleFile.exe**.
 
@@ -42,7 +42,7 @@ Settings (last folder, window size, preferences) are saved in `%LOCALAPPDATA%\Si
 ## Run from source (PowerShell)
 
 ```powershell
-git clone -b desktop/v0.5.0 https://github.com/TE99SJM/SimpleFile.git
+git clone -b desktop/v0.5.1 https://github.com/TE99SJM/SimpleFile.git
 cd SimpleFile
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1

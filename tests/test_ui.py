@@ -266,3 +266,39 @@ def test_recording_a_key_in_settings(media_app):
     app._record_key(_Ev("Tab"))  # reserved key is refused with a message
     assert app.keys["next"] == "Right"
     app._close_dialog()
+
+
+def _button_texts(app):
+    return [b.cget("text") for b in app.empty_buttons.winfo_children() if b.winfo_class() == "TButton"]
+
+
+def test_folder_with_only_subfolders_explains_itself_and_lets_you_open_one(media_app):
+    app = media_app
+    root = app.folder_path.parent / "only_folders"
+    (root / "Taxes 2026").mkdir(parents=True)
+    (root / "Taxes 2026" / "return.png").write_bytes((app.folder_path / "a photo.png").read_bytes())
+    app.set_slide_mode(True)
+    app.load_folder(str(root))
+    app.root.update()
+    assert app.empty_frame.winfo_manager() == "place"
+    assert "only folders" in app.empty_title.cget("text")
+    assert "Taxes 2026" in _button_texts(app)
+    app.load_folder(str(root / "Taxes 2026"))  # what the button does
+    app.root.update()
+    assert not app.empty_frame.winfo_manager()
+    assert app.selected == str(root / "Taxes 2026" / "return.png")  # first item is selected automatically
+    assert app.counter.cget("text") == "1 of 1"
+
+
+def test_filter_hides_other_files_and_one_click_shows_them(media_app):
+    app = media_app
+    other = app.folder_path.parent / "other_files"
+    other.mkdir()
+    (other / "data.bin").write_bytes(b"\x00\x01")
+    app.set_slide_mode(True)
+    app.load_folder(str(other))
+    app.root.update()
+    assert "No photos, videos or documents" in app.empty_title.cget("text")
+    assert "Show all file types" in _button_texts(app)
+    app._show_all_types()
+    assert app.selected == str(other / "data.bin") and not app.empty_frame.winfo_manager()
