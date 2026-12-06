@@ -70,3 +70,11 @@ Evidence actually run:
 
 Not verified: a real Windows click-through (folder pickers, dropdown look, moves across network drives such as Z:). The v0.5.1 empty-folder fix shipped in this build; its CI result was not separately checked.
 Decision: Delete moves to a Delete folder (NeoPhoto behavior) instead of the Recycle Bin; the user can ask for the Recycle Bin instead.
+
+## v0.6.1 review (arrow keys with NumLock)
+
+Evidence actually run:
+- Local: 102 pytest passed, ruff clean, `--selftest` RESULT: OK (34 checks, including an arrow press with the NumLock flag).
+- Windows CI run 47679304845 on desktop/v0.6.1: tests, PyInstaller build and exe `--selftest` passed, so the NumLock check also ran on Windows.
+
+Not verified: a real keyboard on a real Windows PC. The cause is inferred from Tk's modifier flags (0x8 is NumLock on Windows), not reproduced by the user's machine.

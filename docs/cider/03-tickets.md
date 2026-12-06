@@ -63,4 +63,4 @@
 | ID | Ticket | Status |
 |---|---|---|
 | T32 | Read Alt per platform so NumLock is not Alt | done |
-| T33 | Unit test (102) and self-test check B8; Windows build | open |
+| T33 | Unit test (102) and self-test check B8; Windows build | done |
