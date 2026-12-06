@@ -24,4 +24,4 @@
 | T11 | Import NeoPhoto source into TE99SJM/Neophoto (no .env, state or photos) | done |
 | T12 | Add app/theme.py dark palette and apply it to the whole window | done |
 | T13 | Slide view header, card, action tiles, Up/Down keys | done |
-| T14 | Windows build and self-test of v0.3.0 | open |
+| T14 | Windows build and self-test of v0.3.0 | done |

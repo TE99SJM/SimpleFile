@@ -33,3 +33,12 @@ Evidence actually run:
 Bugs found and fixed during the build: a pending preview refresh restarted a playing video; the poll loop errored after the window closed.
 
 Not verified: a real click-through on a Windows PC; audio (video is silent in the preview); Office files are text-only; HEVC video may not decode; the exe is unsigned (SmartScreen warning).
+
+## v0.3.0 review (NeoPhoto look)
+
+Evidence actually run:
+- Local: 77 pytest passed, ruff clean, `--selftest` RESULT: OK.
+- Windows CI run 47609276086 on desktop/v0.3.0: tests, PyInstaller build and exe `--selftest` passed.
+- Screenshots on Linux compared against NeoPhoto's styles.css palette.
+
+Not verified: a real Windows click-through; symbols in the action tiles use plain characters because the Linux test font lacks several symbols, so their look on Windows is unchecked. NeoPhoto's swipe, move and delete actions were not copied.
