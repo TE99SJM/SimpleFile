@@ -53,3 +53,5 @@ See requirement brief.
 
 ### Open questions
 None blocking.
+
+14. **NeoPhoto look (v0.3.0).** The whole window uses NeoPhoto's dark palette (app/theme.py). Slide view shows a green-dot counter ("3 of 12") with the current file name, the preview in a bordered card, and four action tiles: Previous (Left), Rename (Down, focuses the name box), Open (Up, opens in the default app), Next (Right). Behavior and safety rules are unchanged; nothing is moved or deleted.

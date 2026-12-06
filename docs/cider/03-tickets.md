@@ -17,3 +17,11 @@
 | T8 | Thumbnail generation for photo, video, PDF, documents (`app/preview.py`) + tests | T6, T7 | B1 | done |
 | T9 | Slide view UI: toggle, navigation, filmstrip with background thumbnails, video controls, doc pager (`app/ui.py`) | T6-T8 | B2 | done |
 | T10 | Extend self-test, workflow trigger for `desktop/**`, README, catalog, review | T9 | B3 | done |
+
+## v0.3.0 NeoPhoto look
+| ID | Ticket | Status |
+|---|---|---|
+| T11 | Import NeoPhoto source into TE99SJM/Neophoto (no .env, state or photos) | done |
+| T12 | Add app/theme.py dark palette and apply it to the whole window | done |
+| T13 | Slide view header, card, action tiles, Up/Down keys | done |
+| T14 | Windows build and self-test of v0.3.0 | open |

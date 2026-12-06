@@ -19,3 +19,6 @@
 - **Interpretation (assumption):** a simple slide-style viewer: one large item at a time, arrow-key/button navigation, a thumbnail filmstrip, and previews for photos, videos, and documents, with the same rename box underneath. If the owner supplies the real neophoto UI (link or screenshots), match it in a follow-up.
 - **Constraints added:** video preview uses OpenCV (bundled FFmpeg); documents use only the Python standard library plus PyMuPDF; the exe grows noticeably. Video preview is silent (see spec).
 - **Non-goals added:** audio playback, video editing, rendering Office pages as images (text is extracted instead), cloud galleries.
+
+## Addendum 2026-12-05 (v0.3.0): NeoPhoto look
+The user located NeoPhoto (a self-hosted swipe photo organizer on their server, now imported at https://github.com/TE99SJM/Neophoto) and asked for SimpleFile to use its UI. NeoPhoto is a web app (HTML/CSS/JS), so SimpleFile copies its look rather than its code: dark navy palette, a card around the preview, a green-dot counter with the file name, and four tinted action tiles with key hints. NeoPhoto's swipe actions that move or delete files were deliberately not copied; SimpleFile only renames.

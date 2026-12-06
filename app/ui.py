@@ -12,6 +12,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from . import theme
 from .core import (
     RenameError,
     RenameHistory,
@@ -25,7 +26,7 @@ from .preview import Preview, build_preview, file_details, make_thumbnail, media
 from .settings import Settings
 from .video import VideoClip, VideoError, format_duration, frame_to_ppm
 
-GOOD, BAD, WARN, MUTED = "#0a7a2f", "#b00020", "#b35c00", "#555555"
+GOOD, BAD, WARN, MUTED = theme.GREEN, theme.RED, theme.ORANGE, theme.MUTED
 
 
 def open_with_default_app(path: str) -> None:
@@ -83,6 +84,7 @@ class SimpleFileApp:
         self.path_var = tk.StringVar()
 
         root.title("SimpleFile")
+        theme.apply_theme(root)
         root.geometry(self.settings.get("geometry", "1100x700"))
         root.minsize(800, 520)
         self._build()
@@ -98,6 +100,12 @@ class SimpleFileApp:
         root = self.root
         bar = ttk.Frame(root, padding=(8, 8, 8, 4))
         bar.pack(fill="x")
+        brand = tk.Frame(bar, background=theme.BG)
+        brand.pack(side="left", padx=(0, 12))
+        tk.Label(brand, text="S\u25c8", background=theme.ACCENT, foreground="white",
+                 font=("Segoe UI", 12, "bold"), width=3).pack(side="left")
+        tk.Label(brand, text="SimpleFile", background=theme.BG, foreground=theme.TEXT,
+                 font=("Segoe UI", 13, "bold")).pack(side="left", padx=(8, 0))
         ttk.Button(bar, text="Open Folder...", command=self.choose_folder).pack(side="left")
         ttk.Button(bar, text="Open Files...", command=self.choose_files).pack(side="left", padx=(6, 0))
         ttk.Button(bar, text="Up", width=5, command=self.go_up).pack(side="left", padx=(6, 0))
@@ -141,13 +149,23 @@ class SimpleFileApp:
 
         right = ttk.Frame(panes, padding=(8, 0, 0, 0))
         panes.add(right, weight=3)
-        self.nav = ttk.Frame(right)  # shown only in slide view
-        ttk.Button(self.nav, text="< Previous", command=lambda: self.step(-1)).pack(side="left")
-        self.counter = ttk.Label(self.nav, text="", anchor="center")
-        self.counter.pack(side="left", fill="x", expand=True)
+        self.nav = ttk.Frame(right)  # slide-view header (shown only in slide view)
+        tk.Label(self.nav, text="\u25cf", foreground=theme.GREEN, background=theme.BG,
+                 font=("Segoe UI", 9)).pack(side="left")
+        self.counter = tk.Label(self.nav, text="", anchor="w", foreground=theme.SOFT, background=theme.BG,
+                                font=("Segoe UI", 10))
+        self.counter.pack(side="left", padx=(6, 12))
         ttk.Checkbutton(self.nav, text="Photos, videos and documents only", variable=self.media_only,
-                        command=self._on_filter_change).pack(side="right", padx=(0, 8))
-        ttk.Button(self.nav, text="Next >", command=lambda: self.step(1)).pack(side="right", padx=(0, 8))
+                        command=self._on_filter_change).pack(side="right")
+        self.file_label = tk.Label(self.nav, text="", anchor="e", foreground=theme.MUTED, background=theme.BG,
+                                   font=("Segoe UI", 9))
+        self.file_label.pack(side="right", fill="x", expand=True, padx=(0, 12))
+        # NeoPhoto-style action tiles (shown only in slide view)
+        self.actions = tk.Frame(right, background=theme.BG)
+        self._action_tile("<", "Previous", "Left", theme.BLUE, theme.TILE_BLUE, lambda: self.step(-1))
+        self._action_tile("\u270e", "Rename", "Down", theme.ORANGE, theme.TILE_ORANGE, self.focus_rename)
+        self._action_tile("[]", "Open", "Up", theme.RED, theme.TILE_RED, self.open_selected)
+        self._action_tile(">", "Next", "Right", theme.GREEN, theme.TILE_GREEN, lambda: self.step(1))
         self.info_label = ttk.Label(right, text="Select a file to see a preview.", wraplength=520, justify="left")
         self.info_label.pack(fill="x", pady=(0, 4))
         self.pager = ttk.Frame(right)
@@ -157,7 +175,8 @@ class SimpleFileApp:
         self.page_label.pack(side="left", padx=8)
         self.next_btn = ttk.Button(self.pager, text="Next page >", command=lambda: self.change_page(1))
         self.next_btn.pack(side="left")
-        self.stage = ttk.Frame(right, relief="sunken", borderwidth=1)
+        self.stage = tk.Frame(right, background=theme.CARD, highlightthickness=1,
+                              highlightbackground=theme.CARD_BORDER, highlightcolor=theme.CARD_BORDER)
         self.stage.pack(fill="both", expand=True)
         self.stage.pack_propagate(False)
         self.stage.configure(takefocus=True)
@@ -171,26 +190,28 @@ class SimpleFileApp:
         self.time_label.pack(side="left")
         # thumbnail filmstrip (below the stage, shown in slide view)
         self.strip_frame = ttk.Frame(right)
-        self.strip_canvas = tk.Canvas(self.strip_frame, height=124, highlightthickness=0, background="#cfcfcf")
+        self.strip_canvas = tk.Canvas(self.strip_frame, height=124, highlightthickness=0, background=theme.BG)
         self.strip_scroll = ttk.Scrollbar(self.strip_frame, orient="horizontal", command=self.strip_canvas.xview)
         self.strip_canvas.configure(xscrollcommand=self.strip_scroll.set)
         self.strip_canvas.pack(fill="x")
         self.strip_scroll.pack(fill="x")
-        self.strip_inner = tk.Frame(self.strip_canvas, background="#cfcfcf")
+        self.strip_inner = tk.Frame(self.strip_canvas, background=theme.BG)
         self.strip_canvas.create_window((0, 0), window=self.strip_inner, anchor="nw")
         self.strip_inner.bind("<Configure>",
                               lambda e: self.strip_canvas.configure(scrollregion=self.strip_canvas.bbox("all")))
         self._blank = tk.PhotoImage(width=96, height=96)
-        self._blank.put("#bdbdbd", to=(0, 0, 96, 96))
-        self.image_label = tk.Label(self.stage, background="#e9e9e9")
+        self._blank.put(theme.PANEL, to=(0, 0, 96, 96))
+        self.image_label = tk.Label(self.stage, background=theme.CARD)
         self.text_frame = ttk.Frame(self.stage)
         self.text_widget = tk.Text(self.text_frame, wrap="none", font=("Consolas", 10), state="disabled",
-                                   borderwidth=0)
+                                   borderwidth=0, background=theme.FIELD, foreground=theme.TEXT,
+                                   insertbackground=theme.TEXT, selectbackground="#27324a")
         tsb = ttk.Scrollbar(self.text_frame, orient="vertical", command=self.text_widget.yview)
         self.text_widget.configure(yscrollcommand=tsb.set)
         tsb.pack(side="right", fill="y")
         self.text_widget.pack(side="left", fill="both", expand=True)
-        self.note_label = tk.Label(self.stage, justify="center", foreground=MUTED, wraplength=460)
+        self.note_label = tk.Label(self.stage, justify="center", foreground=MUTED, background=theme.CARD,
+                                   wraplength=460)
         self.stage.bind("<Configure>", self._on_stage_resize)
 
         for seq in ("<F2>", "<Control-l>"):
@@ -204,6 +225,8 @@ class SimpleFileApp:
         root.bind("<space>", lambda e: self._space())
         for seq, d in (("<Prior>", -1), ("<Next>", 1), ("<Alt-Left>", -1), ("<Alt-Right>", 1)):
             root.bind(seq, lambda e, d=d: self.step(d) if self.slide_mode.get() else None)
+        root.bind("<Up>", lambda e: self._vertical(self.open_selected))
+        root.bind("<Down>", lambda e: self._vertical(self.focus_rename))
         root.bind("<Control-m>", lambda e: self.toggle_slide_mode())
 
     def _build_rename_bar(self, parent: ttk.Frame) -> None:
@@ -228,7 +251,7 @@ class SimpleFileApp:
         row2.pack(fill="x", pady=(6, 0))
         ttk.Checkbutton(row2, text="Next file after rename", variable=self.next_after,
                         command=self._save_prefs).pack(side="right")
-        self.message = tk.Label(row2, anchor="w", justify="left", foreground=MUTED, text="")
+        self.message = tk.Label(row2, anchor="w", justify="left", foreground=MUTED, background=theme.BG, text="")
         self.message.pack(side="left", fill="x", expand=True)
 
     # ----------------------------------------------------------------- folders
@@ -546,6 +569,7 @@ class SimpleFileApp:
             self.panes.forget(self.left)
             self.nav.pack(fill="x", pady=(0, 6), before=self.info_label)
             self.strip_frame.pack(side="bottom", fill="x", pady=(6, 0), before=self.stage)
+            self.actions.pack(side="bottom", fill="x", pady=(8, 0), before=self.stage)
             self.view_btn.configure(text="List view")
             self.rebuild_strip()
             self.stage.focus_set()
@@ -556,6 +580,7 @@ class SimpleFileApp:
         else:
             self.nav.pack_forget()
             self.strip_frame.pack_forget()
+            self.actions.pack_forget()
             self.panes.insert(0, self.left, weight=2)
             self.view_btn.configure(text="Slide view")
             if self.selected and self.tree.exists(self.selected):
@@ -584,6 +609,39 @@ class SimpleFileApp:
         if items[j] != self.selected:
             self.select_path(items[j])
 
+    def _action_tile(self, symbol: str, label: str, key: str, fg: str, tile: str, command) -> None:
+        box = tk.Frame(self.actions, background=theme.BUTTON, highlightthickness=1,
+                       highlightbackground=theme.BUTTON_BORDER, cursor="hand2")
+        box.pack(side="left", expand=True, fill="x", padx=5)
+        sym = tk.Label(box, text=symbol, foreground=fg, background=tile, width=3, font=("Segoe UI", 14, "bold"))
+        sym.pack(side="left", padx=8, pady=7)
+        text = tk.Frame(box, background=theme.BUTTON)
+        text.pack(side="left", pady=7, padx=(0, 10))
+        tk.Label(text, text=label, foreground=theme.TEXT, background=theme.BUTTON,
+                 font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(text, text=key, foreground=theme.MUTED, background=theme.BUTTON,
+                 font=("Segoe UI", 9), anchor="w").pack(anchor="w")
+        widgets = [box, sym, text, *text.winfo_children()]
+
+        def enter(_e, w=widgets):
+            for x in w:
+                if x is not sym:
+                    x.configure(background=theme.BUTTON_HOVER)
+
+        def leave(_e, w=widgets):
+            for x in w:
+                if x is not sym:
+                    x.configure(background=theme.BUTTON)
+
+        for w in widgets:
+            w.bind("<Button-1>", lambda e, c=command: c())
+            w.bind("<Enter>", enter)
+            w.bind("<Leave>", leave)
+
+    def _vertical(self, command) -> None:
+        if self.slide_mode.get() and self.selected and self._focus_class() not in ("TEntry", "Entry", "Text"):
+            command()
+
     def _arrow(self, delta: int) -> None:
         if self.slide_mode.get() and self._focus_class() not in ("TEntry", "Entry", "Text"):
             self.step(delta)
@@ -596,6 +654,7 @@ class SimpleFileApp:
             self.counter.configure(text=f"{items.index(self.selected) + 1} of {len(items)}")
         else:
             self.counter.configure(text=f"{len(items)} item(s)")
+        self.file_label.configure(text=os.path.basename(self.selected) if self.selected else "")
         self._highlight_strip()
 
     # ----------------------------------------------------------------- filmstrip
@@ -618,8 +677,8 @@ class SimpleFileApp:
             name = os.path.basename(path)
             short = name if len(name) <= 14 else name[:6] + "..." + name[-6:]
             lbl = tk.Label(self.strip_inner, image=self._thumbs.get(path, self._blank), text=short, compound="top",
-                           font=("Segoe UI", 8), background="#cfcfcf", borderwidth=0, highlightthickness=3,
-                           highlightbackground="#cfcfcf", cursor="hand2")
+                           font=("Segoe UI", 8), foreground=theme.SOFT, background=theme.BG, borderwidth=0, highlightthickness=3,
+                           highlightbackground=theme.BG, cursor="hand2")
             lbl.grid(row=0, column=col, padx=2, pady=2)
             lbl.bind("<Button-1>", lambda e, p=path: self.select_path(p))
             self._thumb_labels[path] = lbl
@@ -667,7 +726,7 @@ class SimpleFileApp:
     def _highlight_strip(self) -> None:
         for path, lbl in self._thumb_labels.items():
             try:
-                lbl.configure(highlightbackground="#1f6feb" if path == self.selected else "#cfcfcf")
+                lbl.configure(highlightbackground=theme.ACCENT if path == self.selected else theme.BG)
             except tk.TclError:
                 continue
         lbl = self._thumb_labels.get(self.selected or "")
