@@ -78,6 +78,10 @@ class SimpleFileApp:
 
         self.slide_mode = tk.BooleanVar(value=False)
         self.media_only = tk.BooleanVar(value=bool(self.settings.get("media_only", True)))
+        self.show_strip = tk.BooleanVar(value=bool(self.settings.get("show_strip", False)))
+        self.folder_name = tk.StringVar(value="Choose a folder")
+        self._dialog: tk.Toplevel | None = None
+        self._dialog_msg: tk.Label | None = None
         self.show_hidden = tk.BooleanVar(value=bool(self.settings.get("show_hidden", False)))
         self.next_after = tk.BooleanVar(value=bool(self.settings.get("next_after_rename", True)))
         self.new_name = tk.StringVar()
@@ -92,20 +96,15 @@ class SimpleFileApp:
 
         folder, select = self._resolve_start(start)
         self.load_folder(folder, select=select)
-        if self.settings.get("slide_mode", False):
-            self.set_slide_mode(True)
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
         root = self.root
         bar = ttk.Frame(root, padding=(8, 8, 8, 4))
         bar.pack(fill="x")
-        brand = tk.Frame(bar, background=theme.BG)
-        brand.pack(side="left", padx=(0, 12))
-        tk.Label(brand, text="S\u25c8", background=theme.ACCENT, foreground="white",
-                 font=("Segoe UI", 12, "bold"), width=3).pack(side="left")
-        tk.Label(brand, text="SimpleFile", background=theme.BG, foreground=theme.TEXT,
-                 font=("Segoe UI", 13, "bold")).pack(side="left", padx=(8, 0))
+        self.bar = bar
+        self._brand(bar).pack(side="left", padx=(0, 12))
+        self._build_simple_header()
         ttk.Button(bar, text="Open Folder...", command=self.choose_folder).pack(side="left")
         ttk.Button(bar, text="Open Files...", command=self.choose_files).pack(side="left", padx=(6, 0))
         ttk.Button(bar, text="Up", width=5, command=self.go_up).pack(side="left", padx=(6, 0))
@@ -119,6 +118,7 @@ class SimpleFileApp:
 
         bottom = ttk.Frame(root, padding=(8, 4, 8, 8))
         bottom.pack(side="bottom", fill="x")
+        self.bottom = bottom
         self._build_rename_bar(bottom)
 
         panes = ttk.PanedWindow(root, orient="horizontal")
@@ -155,15 +155,15 @@ class SimpleFileApp:
         self.counter = tk.Label(self.nav, text="", anchor="w", foreground=theme.SOFT, background=theme.BG,
                                 font=("Segoe UI", 10))
         self.counter.pack(side="left", padx=(6, 12))
-        ttk.Checkbutton(self.nav, text="Photos, videos and documents only", variable=self.media_only,
-                        command=self._on_filter_change).pack(side="right")
         self.file_label = tk.Label(self.nav, text="", anchor="e", foreground=theme.MUTED, background=theme.BG,
                                    font=("Segoe UI", 9))
         self.file_label.pack(side="right", fill="x", expand=True, padx=(0, 12))
+        self.helper = tk.Label(right, text="Use the arrow keys or the buttons", foreground=theme.MUTED,
+                               background=theme.BG, font=("Segoe UI", 9))
         # NeoPhoto-style action tiles (shown only in slide view)
         self.actions = tk.Frame(right, background=theme.BG)
         self._action_tile("<", "Previous", "Left", theme.BLUE, theme.TILE_BLUE, lambda: self.step(-1))
-        self._action_tile("\u270e", "Rename", "Down", theme.ORANGE, theme.TILE_ORANGE, self.focus_rename)
+        self._action_tile("\u270e", "Rename", "Down", theme.ORANGE, theme.TILE_ORANGE, self.open_rename_dialog)
         self._action_tile("[]", "Open", "Up", theme.RED, theme.TILE_RED, self.open_selected)
         self._action_tile(">", "Next", "Right", theme.GREEN, theme.TILE_GREEN, lambda: self.step(1))
         self.info_label = ttk.Label(right, text="Select a file to see a preview.", wraplength=520, justify="left")
@@ -226,8 +226,43 @@ class SimpleFileApp:
         for seq, d in (("<Prior>", -1), ("<Next>", 1), ("<Alt-Left>", -1), ("<Alt-Right>", 1)):
             root.bind(seq, lambda e, d=d: self.step(d) if self.slide_mode.get() else None)
         root.bind("<Up>", lambda e: self._vertical(self.open_selected))
-        root.bind("<Down>", lambda e: self._vertical(self.focus_rename))
+        root.bind("<Down>", lambda e: self._vertical(self.open_rename_dialog))
+        root.bind("<Control-z>", lambda e: self.do_undo() if self.slide_mode.get() and not self._dialog_open() else None)
         root.bind("<Control-m>", lambda e: self.toggle_slide_mode())
+
+    def _brand(self, parent) -> tk.Frame:
+        brand = tk.Frame(parent, background=theme.BG)
+        tk.Label(brand, text="S\u25c8", background=theme.ACCENT, foreground="white",
+                 font=("Segoe UI", 12, "bold"), width=3).pack(side="left")
+        tk.Label(brand, text="SimpleFile", background=theme.BG, foreground=theme.TEXT,
+                 font=("Segoe UI", 13, "bold")).pack(side="left", padx=(8, 0))
+        return brand
+
+    def _build_simple_header(self) -> None:
+        """NeoPhoto-style header: brand, Undo / List view / Settings, then one folder picker."""
+        self.simple_top = ttk.Frame(self.root, padding=(12, 10, 12, 4))
+        self._brand(self.simple_top).pack(side="left")
+        ttk.Button(self.simple_top, text="Settings", command=self.open_settings).pack(side="right")
+        ttk.Button(self.simple_top, text="List view", command=lambda: self.set_slide_mode(False)).pack(
+            side="right", padx=(0, 8))
+        self.undo_top = ttk.Button(self.simple_top, text="Undo", command=self.do_undo, state="disabled")
+        self.undo_top.pack(side="right", padx=(0, 8))
+
+        self.folder_strip = tk.Frame(self.root, background=theme.PANEL, highlightthickness=1,
+                                     highlightbackground=theme.BORDER, cursor="hand2")
+        mark = tk.Label(self.folder_strip, text="\u25a3", foreground=theme.BLUE, background="#202e53",
+                        width=3, font=("Segoe UI", 14))
+        mark.pack(side="left", padx=10, pady=8)
+        text = tk.Frame(self.folder_strip, background=theme.PANEL)
+        text.pack(side="left", fill="x", expand=True)
+        tk.Label(text, text="WORKING FOLDER", foreground=theme.MUTED, background=theme.PANEL,
+                 font=("Segoe UI", 8, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(text, textvariable=self.folder_name, foreground=theme.TEXT, background=theme.PANEL,
+                 font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(self.folder_strip, text="\u2304", foreground=theme.MUTED, background=theme.PANEL,
+                 font=("Segoe UI", 12)).pack(side="right", padx=12)
+        for w in (self.folder_strip, mark, text, *text.winfo_children(), *self.folder_strip.winfo_children()):
+            w.bind("<Button-1>", lambda e: self.choose_folder())
 
     def _build_rename_bar(self, parent: ttk.Frame) -> None:
         row = ttk.Frame(parent)
@@ -299,6 +334,7 @@ class SimpleFileApp:
             return False
         self.folder = folder
         self.path_var.set(folder)
+        self.folder_name.set(os.path.basename(folder.rstrip("\\/")) or folder)
         self.root.title(f"SimpleFile - {folder}")
         self.settings.set("last_folder", folder)
         self.tree.delete(*self.tree.get_children())
@@ -411,6 +447,8 @@ class SimpleFileApp:
         self._hide_stage_children()
         base = os.path.basename(self.selected or "")
         self.info_label.configure(text=f"{base}\n{pv.info}")
+        if self.slide_mode.get():
+            self._update_nav()
         if pv.kind in ("image", "pdf", "video"):
             self._photo = tk.PhotoImage(data=base64.b64encode(pv.png))
             self.image_label.configure(image=self._photo)
@@ -567,9 +605,16 @@ class SimpleFileApp:
         self.settings.set("slide_mode", on)
         if on:
             self.panes.forget(self.left)
-            self.nav.pack(fill="x", pady=(0, 6), before=self.info_label)
-            self.strip_frame.pack(side="bottom", fill="x", pady=(6, 0), before=self.stage)
+            self.bar.pack_forget()
+            self.bottom.pack_forget()
+            self.info_label.pack_forget()
+            self.simple_top.pack(fill="x", before=self.panes)
+            self.folder_strip.pack(fill="x", padx=12, pady=(2, 6), before=self.panes)
+            self.nav.pack(fill="x", pady=(0, 6), before=self._main_anchor())
+            if self.show_strip.get():
+                self._pack_strip()
             self.actions.pack(side="bottom", fill="x", pady=(8, 0), before=self.stage)
+            self.helper.pack(side="bottom", pady=(8, 0), before=self.stage)
             self.view_btn.configure(text="List view")
             self.rebuild_strip()
             self.stage.focus_set()
@@ -578,9 +623,16 @@ class SimpleFileApp:
                 if items:
                     self.select_path(items[0])
         else:
+            self._close_dialog()
             self.nav.pack_forget()
             self.strip_frame.pack_forget()
             self.actions.pack_forget()
+            self.helper.pack_forget()
+            self.simple_top.pack_forget()
+            self.folder_strip.pack_forget()
+            self.bar.pack(fill="x", before=self.panes)
+            self.bottom.pack(side="bottom", fill="x", before=self.panes)
+            self.info_label.pack(fill="x", pady=(0, 4), before=self._main_anchor())
             self.panes.insert(0, self.left, weight=2)
             self.view_btn.configure(text="Slide view")
             if self.selected and self.tree.exists(self.selected):
@@ -588,6 +640,29 @@ class SimpleFileApp:
         self._update_nav()
         if self.selected:
             self._on_stage_resize()
+
+    def _main_anchor(self):
+        """Widget that the header/info rows are packed in front of (the pager when it is showing)."""
+        return self.pager if self.pager.winfo_manager() else self.stage
+
+    def _pack_strip(self) -> None:
+        self.strip_frame.pack(side="bottom", fill="x", pady=(6, 0), before=self.stage)
+
+    def _on_strip_toggle(self) -> None:
+        self.settings.set("show_strip", bool(self.show_strip.get()))
+        if not self.slide_mode.get():
+            return
+        if self.show_strip.get():
+            self.strip_frame.pack_forget()
+            self.actions.pack_forget()
+            self.helper.pack_forget()
+            self._pack_strip()
+            self.actions.pack(side="bottom", fill="x", pady=(8, 0), before=self.stage)
+            self.helper.pack(side="bottom", pady=(8, 0), before=self.stage)
+            self.rebuild_strip()
+        else:
+            self.strip_frame.pack_forget()
+        self._on_stage_resize()
 
     def _slide_items(self) -> list[str]:
         paths = [p for p in self.tree.get_children() if not os.path.isdir(p)]
@@ -654,14 +729,20 @@ class SimpleFileApp:
             self.counter.configure(text=f"{items.index(self.selected) + 1} of {len(items)}")
         else:
             self.counter.configure(text=f"{len(items)} item(s)")
-        self.file_label.configure(text=os.path.basename(self.selected) if self.selected else "")
+        if not self.selected:
+            self.file_label.configure(text="")
+        elif self.preview and self.preview.info:
+            self.file_label.configure(text=f"{os.path.basename(self.selected)}   |   "
+                                           f"{self.preview.info.replace(chr(10), '  ')}")
+        else:
+            self.file_label.configure(text=os.path.basename(self.selected))
         self._highlight_strip()
 
     # ----------------------------------------------------------------- filmstrip
     MAX_STRIP_ITEMS = 500
 
     def rebuild_strip(self) -> None:
-        if not self.slide_mode.get():
+        if not self.slide_mode.get() or not self.show_strip.get():
             return
         self._thumb_gen += 1
         for child in self.strip_inner.winfo_children():
@@ -739,6 +820,9 @@ class SimpleFileApp:
 
     # ------------------------------------------------------------------ rename
     def focus_rename(self) -> None:
+        if self.slide_mode.get():
+            self.open_rename_dialog()
+            return
         if self.selected:
             self.name_entry.focus_set()
             name = self.new_name.get()
@@ -767,6 +851,12 @@ class SimpleFileApp:
 
     def set_message(self, text: str, color: str = MUTED) -> None:
         self.message.configure(text=text, foreground=color)
+        if color == MUTED:
+            self.helper.configure(text="Use the arrow keys or the buttons", foreground=theme.MUTED)
+        else:
+            self.helper.configure(text=text.split("\n")[0], foreground=color)
+        if self._dialog_msg is not None and self._dialog_open():
+            self._dialog_msg.configure(text=text, foreground=color)
 
     def report_error(self, text: str) -> None:
         self.set_message(text, BAD)
@@ -802,7 +892,8 @@ class SimpleFileApp:
             self.set_message(f'Renamed to "{os.path.basename(new_path)}".', GOOD)
         else:
             self.set_message(f'Renamed to "{os.path.basename(new_path)}". Now showing the next file.', GOOD)
-            self.focus_rename()
+            if not self.slide_mode.get():
+                self.focus_rename()
         self._update_buttons()
         return True
 
@@ -826,6 +917,7 @@ class SimpleFileApp:
         self.open_btn.state([has])
         self.show_btn.state([has])
         self.undo_btn.state(["!disabled" if len(self.history) else "disabled"])
+        self.undo_top.state(["!disabled" if len(self.history) else "disabled"])
         if not self.selected:
             self.rename_btn.state(["disabled"])
 
@@ -834,10 +926,108 @@ class SimpleFileApp:
         self.settings.set("show_hidden", bool(self.show_hidden.get()))
         self.settings.set("next_after_rename", bool(self.next_after.get()))
         self.settings.set("media_only", bool(self.media_only.get()))
-        self.settings.set("slide_mode", bool(self.slide_mode.get()))
+        self.settings.set("view", "slide" if self.slide_mode.get() else "list")
+        self.settings.set("show_strip", bool(self.show_strip.get()))
+
+    # ------------------------------------------------------------------ dialogs
+    def _dialog_open(self) -> bool:
+        try:
+            return self._dialog is not None and bool(self._dialog.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def _close_dialog(self) -> None:
+        if self._dialog_open():
+            try:
+                self._dialog.grab_release()
+            except tk.TclError:
+                pass
+            self._dialog.destroy()
+        self._dialog = None
+        self._dialog_msg = None
+
+    def _new_dialog(self, title: str, eyebrow: str, width: int = 460) -> tk.Frame:
+        self._close_dialog()
+        dlg = tk.Toplevel(self.root)
+        dlg.title(title)
+        dlg.configure(background=theme.PANEL)
+        dlg.transient(self.root)
+        dlg.resizable(False, False)
+        self._dialog = dlg
+        body = tk.Frame(dlg, background=theme.PANEL, padx=22, pady=18)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=eyebrow, foreground=theme.MUTED, background=theme.PANEL,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        tk.Label(body, text=title, foreground=theme.TEXT, background=theme.PANEL,
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(2, 12))
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + max((self.root.winfo_width() - width) // 2, 0)
+        y = self.root.winfo_rooty() + 120
+        dlg.geometry(f"+{x}+{y}")
+        dlg.bind("<Escape>", lambda e: self._close_dialog())
+        return body
+
+    def open_rename_dialog(self) -> None:
+        """Small NeoPhoto-style rename window: type the new name, press Enter."""
+        if not self.selected:
+            return
+        if self._dialog_open():
+            self._dialog.lift()
+            return
+        body = self._new_dialog("Rename file", "RENAME")
+        entry = ttk.Entry(body, textvariable=self.new_name, font=("Segoe UI", 12), width=44)
+        entry.pack(fill="x")
+        self._dialog_msg = tk.Label(body, anchor="w", justify="left", wraplength=420, foreground=MUTED,
+                                    background=theme.PANEL, text="", font=("Segoe UI", 9))
+        self._dialog_msg.pack(fill="x", pady=(8, 0))
+        row = tk.Frame(body, background=theme.PANEL)
+        row.pack(fill="x", pady=(16, 0))
+        ttk.Button(row, text="Save new name", command=self.submit_rename_dialog).pack(side="right")
+        ttk.Button(row, text="Cancel", command=self._close_dialog).pack(side="right", padx=(0, 8))
+        entry.bind("<Return>", lambda e: self.submit_rename_dialog())
+        self.update_message()
+        entry.focus_set()
+        stem = len(os.path.splitext(self.new_name.get())[0]) or len(self.new_name.get())
+        entry.selection_range(0, stem)
+        entry.icursor(stem)
+        try:
+            self._dialog.grab_set()
+        except tk.TclError:
+            pass
+
+    def submit_rename_dialog(self) -> bool:
+        if self.do_rename():
+            self._close_dialog()
+            if self.slide_mode.get():
+                self.stage.focus_set()
+            return True
+        return False
+
+    def open_settings(self) -> None:
+        if self._dialog_open():
+            self._dialog.lift()
+            return
+        body = self._new_dialog("Settings", "PREFERENCES", width=460)
+        ttk.Button(body, text="Choose working folder...", command=lambda: (self._close_dialog(),
+                                                                         self.choose_folder())).pack(anchor="w")
+        for text, var, cmd in (
+            ("Only show photos, videos and documents", self.media_only, self._on_filter_change),
+            ("Show a thumbnail strip", self.show_strip, self._on_strip_toggle),
+            ("Go to the next file after renaming", self.next_after, self._save_prefs),
+            ("Show hidden files", self.show_hidden, self.refresh),
+        ):
+            ttk.Checkbutton(body, text=text, variable=var, command=cmd).pack(anchor="w", pady=(10, 0))
+        tk.Label(body, text="Keys:  Left / Right = previous / next    Down = rename    Up = open\n"
+                            "Space = play / pause a video    Ctrl+Z = undo a rename    Ctrl+M = list view",
+                 justify="left", foreground=theme.MUTED, background=theme.PANEL,
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(16, 0))
+        row = tk.Frame(body, background=theme.PANEL)
+        row.pack(fill="x", pady=(16, 0))
+        ttk.Button(row, text="Done", command=self._close_dialog).pack(side="right")
 
     def close(self) -> None:
         self._stop_video()
+        self._close_dialog()
         for job in (self._poll_job, self._preview_job):
             if job:
                 try:
@@ -855,9 +1045,7 @@ class SimpleFileApp:
 
 def run(start: str | None = None) -> None:
     root = tk.Tk()
-    try:
-        ttk.Style(root).theme_use("vista" if os.name == "nt" else "clam")
-    except tk.TclError:
-        pass
-    SimpleFileApp(root, start)
+    app = SimpleFileApp(root, start)
+    if app.settings.get("view", "slide") == "slide":
+        app.set_slide_mode(True)
     root.mainloop()

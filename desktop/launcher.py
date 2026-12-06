@@ -105,6 +105,8 @@ def run_selftest(report_path: str) -> int:
 
             # Slide view: navigation, filmstrip thumbnails, and renaming from a slide.
             app.set_slide_mode(True)
+            app.show_strip.set(True)
+            app._on_strip_toggle()
             root.update()
             check("slide view lists photos, videos and documents", len(app._slide_items()) == 7,
                   str(len(app._slide_items())))
@@ -117,6 +119,17 @@ def run_selftest(report_path: str) -> int:
                 time.sleep(0.02)
             check("filmstrip thumbnails generated", len(app._thumbs) == len(app._strip_items),
                   f"{len(app._thumbs)}/{len(app._strip_items)}")
+            app.set_slide_mode(False)
+            # The simple view's rename window, used the way a person would.
+            app.set_slide_mode(True)
+            app.select_path(str(folder / "a notes.txt"))
+            app.open_rename_dialog()
+            app.new_name.set("renamed in window.txt")
+            check("rename window renames and closes",
+                  app.submit_rename_dialog() and not app._dialog_open()
+                  and (folder / "renamed in window.txt").exists())
+            app.do_undo()
+            check("undo after rename window", (folder / "a notes.txt").exists())
             app.set_slide_mode(False)
 
             # Rename each kind of file through the real UI path.

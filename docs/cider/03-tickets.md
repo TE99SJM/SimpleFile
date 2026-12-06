@@ -25,3 +25,11 @@
 | T12 | Add app/theme.py dark palette and apply it to the whole window | done |
 | T13 | Slide view header, card, action tiles, Up/Down keys | done |
 | T14 | Windows build and self-test of v0.3.0 | done |
+
+## v0.4.0 simplified NeoPhoto UI
+| ID | Ticket | Status |
+|---|---|---|
+| T15 | Simple view as default: header, folder picker, helper text, hide list chrome | done |
+| T16 | Rename window and Settings window | done |
+| T17 | Thumbnail strip optional (off by default) | done |
+| T18 | Tests (80) and self-test updated; Windows build | open |

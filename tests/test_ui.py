@@ -126,6 +126,9 @@ def test_slide_mode_navigation_and_filter(media_app):
 def test_filmstrip_thumbnails_load_in_background(media_app):
     app = media_app
     app.set_slide_mode(True)
+    assert not app._thumb_labels  # thumbnails are off in the simple view
+    app.show_strip.set(True)
+    app._on_strip_toggle()
     _settle(app, 1500)
     assert set(app._thumb_labels) == {str(app.folder_path / n) for n in ("a photo.png", "b clip.avi", "c doc.docx")}
     assert all(str(app.folder_path / n) in app._thumbs for n in ("a photo.png", "b clip.avi", "c doc.docx"))
@@ -152,6 +155,8 @@ def test_video_plays_and_scrubs_then_stops_on_navigation(media_app):
 def test_rename_from_slide_view_advances_and_keeps_thumbnail(media_app):
     app = media_app
     app.set_slide_mode(True)
+    app.show_strip.set(True)
+    app._on_strip_toggle()
     _settle(app, 1200)
     old = str(app.folder_path / "a photo.png")
     assert old in app._thumbs
@@ -172,3 +177,36 @@ def test_document_pager(media_app, builders):
     app.change_page(1)
     assert "Two" in app.text_widget.get("1.0", "end")
     assert app.page_label.cget("text") == "Slide 2 of 3"
+
+
+def test_simple_view_hides_list_chrome_and_restores_it(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    app.root.update()
+    assert not app.bar.winfo_manager() and not app.bottom.winfo_manager()
+    assert app.simple_top.winfo_manager() and app.folder_strip.winfo_manager() and app.actions.winfo_manager()
+    assert app.folder_name.get() == app.folder_path.name
+    app.set_slide_mode(False)
+    app.root.update()
+    assert app.bar.winfo_manager() and app.bottom.winfo_manager() and not app.simple_top.winfo_manager()
+
+
+def test_rename_dialog_renames_and_closes(media_app):
+    app = media_app
+    app.set_slide_mode(True)
+    app.open_rename_dialog()
+    assert app._dialog_open()
+    app.new_name.set("con.png")  # reserved Windows name is rejected and the window stays open
+    assert not app.submit_rename_dialog() and app._dialog_open()
+    app.new_name.set("Sunrise.png")
+    assert app.submit_rename_dialog() and not app._dialog_open()
+    assert (app.folder_path / "Sunrise.png").exists()
+
+
+def test_settings_dialog_opens_and_closes(media_app):
+    app = media_app
+    app.open_settings()
+    assert app._dialog_open()
+    app._close_dialog()
+    assert not app._dialog_open()
+    assert app.undo_top.instate(["disabled"])

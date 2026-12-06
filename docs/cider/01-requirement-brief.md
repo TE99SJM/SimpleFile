@@ -22,3 +22,6 @@
 
 ## Addendum 2026-12-05 (v0.3.0): NeoPhoto look
 The user located NeoPhoto (a self-hosted swipe photo organizer on their server, now imported at https://github.com/TE99SJM/Neophoto) and asked for SimpleFile to use its UI. NeoPhoto is a web app (HTML/CSS/JS), so SimpleFile copies its look rather than its code: dark navy palette, a card around the preview, a green-dot counter with the file name, and four tinted action tiles with key hints. NeoPhoto's swipe actions that move or delete files were deliberately not copied; SimpleFile only renames.
+
+## Addendum 2026-12-06 (v0.4.0): completely simplified NeoPhoto UI
+The user asked for the completely simplified NeoPhoto UI, not just its colors. The default view is now NeoPhoto's single-screen layout: header (brand, Undo, List view, Settings), one working-folder picker, a counter with the file name, the preview card, and four action tiles. Renaming happens in a small window. The old list view, path bar, rename bar and thumbnail strip are still available (List view button, Settings).

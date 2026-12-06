@@ -55,3 +55,5 @@ See requirement brief.
 None blocking.
 
 14. **NeoPhoto look (v0.3.0).** The whole window uses NeoPhoto's dark palette (app/theme.py). Slide view shows a green-dot counter ("3 of 12") with the current file name, the preview in a bordered card, and four action tiles: Previous (Left), Rename (Down, focuses the name box), Open (Up, opens in the default app), Next (Right). Behavior and safety rules are unchanged; nothing is moved or deleted.
+
+15. **Simple view is the default (v0.4.0).** On start the app opens in the simple view (settings key `view`, default `slide`). It hides the path bar, file list, info line, rename bar and thumbnail strip. Rename (Down arrow or the Rename tile) opens a small window with the name preselected (without the extension); Enter or Save new name renames, Escape or Cancel closes, and problems are shown in the window with the same checks as before. Settings holds the file-type filter, thumbnail strip, next-file-after-rename and hidden-files options. Check B4: the self-test renames through that window and undoes it.
