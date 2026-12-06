@@ -78,3 +78,12 @@ Evidence actually run:
 - Windows CI run 47679304845 on desktop/v0.6.1: tests, PyInstaller build and exe `--selftest` passed, so the NumLock check also ran on Windows.
 
 Not verified: a real keyboard on a real Windows PC. The cause is inferred from Tk's modifier flags (0x8 is NumLock on Windows), not reproduced by the user's machine.
+
+## v0.6.2 review (locked extension)
+
+Evidence actually run:
+- Local: 105 pytest passed, ruff clean, `--selftest` RESULT: OK (includes an extension change being refused and a typed name keeping its extension).
+- Windows CI run 47681129244 on desktop/v0.6.2: tests, PyInstaller build and exe `--selftest` passed.
+- Screenshot of the rename window with the extension shown beside the box.
+
+Not verified: a real Windows click-through. A name with a different extension typed into the box (for example "a.png" on a .jpg) becomes "a.png.jpg"; the window shows the final name before saving.

@@ -70,4 +70,4 @@
 |---|---|---|
 | T34 | core: refuse extension changes | done |
 | T35 | Rename box and window edit the name only, extension shown fixed | done |
-| T36 | Tests (105), self-test checks, Windows build | open |
+| T36 | Tests (105), self-test checks, Windows build | done |
